@@ -236,3 +236,8 @@ Formato: decisão e motivo. (seção; ver #issue)
 - Etanol em três faixas, não só o corte de 70%. (§7)
 - O limite de 5% e os mínimos de postos são **provisórios** até a issue #13 conferir com os dados reais. (§7)
 - Painel publicado como prints, GIF e PBIP. O serviço do Power BI não aceita e-mail pessoal. (§9)
+
+### Base do projeto (dez/2026)
+- CLI com `argparse`, da biblioteca padrão: são poucos subcomandos e não vale uma dependência a mais. (§2; ver #1)
+- Build com `uv_build`, o backend do próprio uv, com versão mínima e máxima no `pyproject.toml`. (§2; ver #1)
+- Códigos de saída da CLI: `1` para falha ou comando não implementado, `2` para uso incorreto. (§2; ver #1)

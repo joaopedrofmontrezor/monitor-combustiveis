@@ -1,0 +1,32 @@
+[project]
+name = "monitor-combustiveis"
+version = "0.1.0"
+description = "Preços de combustíveis da ANP em DuckDB, SQL e Power BI"
+readme = "README.md"
+requires-python = "==3.13.*"
+dependencies = ["duckdb==2.0.1"]
+
+[project.scripts]
+monitor = "monitor.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=9.2.0", "ruff>=0.17.8"]
+
+[build-system]
+requires = ["uv_build>=0.10.9,<0.11.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "monitor"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.format]
+line-ending = "lf"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

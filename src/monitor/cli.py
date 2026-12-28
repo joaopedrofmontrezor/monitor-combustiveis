@@ -1,0 +1,78 @@
+"""Linha de comando do projeto."""
+
+import argparse
+import io
+import sys
+from collections.abc import Sequence
+from typing import NoReturn
+
+EXIT_FAILURE = 1
+EXIT_USAGE = 2
+
+COMMANDS = {
+    "download": "baixa os CSVs da ANP para data/raw/",
+    "load": "carrega os CSVs no banco, na camada raw",
+    "transform": "roda os SQLs: limpeza, modelo e análises",
+    "export": "grava os Parquets em data/export/",
+    "run": "roda as quatro etapas em sequência",
+}
+
+
+class PortugueseParser(argparse.ArgumentParser):
+    """ArgumentParser com ajuda e erros em português."""
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(add_help=False, **kwargs)
+
+    def add_help_option(self) -> None:
+        options = self.add_argument_group("opções")
+        options.add_argument("-h", "--help", action="help", help="mostra esta ajuda e sai")
+
+    def format_usage(self) -> str:
+        return _translate_usage(super().format_usage())
+
+    def format_help(self) -> str:
+        return _translate_usage(super().format_help())
+
+    def error(self, message: str) -> NoReturn:
+        # A mensagem do argparse vem em inglês, por isso não é repassada.
+        self.print_usage(sys.stderr)
+        self.exit(
+            EXIT_USAGE,
+            f"{self.prog}: erro: comando ou opção inválida. Veja a ajuda com --help.\n",
+        )
+
+
+def _translate_usage(text: str) -> str:
+    prefix = "usage: "
+    return f"uso: {text.removeprefix(prefix)}" if text.startswith(prefix) else text
+
+
+def build_parser() -> PortugueseParser:
+    parser = PortugueseParser(
+        prog="monitor",
+        description="Preços de combustíveis da ANP: do download aos arquivos do painel.",
+    )
+    subparsers = parser.add_subparsers(dest="command", title="comandos", metavar="<comando>")
+    for name, summary in COMMANDS.items():
+        subparsers.add_parser(name, help=summary, description=summary).add_help_option()
+    parser.add_help_option()
+    return parser
+
+
+def _use_utf8_output() -> None:
+    # Fora do console, o Python no Windows usa a codificação do sistema e quebra os acentos.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    _use_utf8_output()
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help(sys.stderr)
+        return EXIT_USAGE
+    print(f"O comando '{args.command}' ainda não foi implementado.", file=sys.stderr)
+    return EXIT_FAILURE
