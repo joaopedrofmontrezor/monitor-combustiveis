@@ -1,0 +1,45 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Um grupo por PR: um push novo cancela a execução anterior do mesmo PR.
+# Na main, cada execução tem o próprio grupo, e nenhuma é cancelada ou descartada.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    # "CI" é o nome do check exigido no ruleset da main.
+    # Não mude este nome sem alterar também o ruleset.
+    name: CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Instalar o uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.10.9"
+
+      - name: Instalar o Python e as dependências
+        run: uv sync --locked
+
+      - name: Conferir o lint
+        run: uv run ruff check .
+
+      - name: Conferir a formatação
+        run: uv run ruff format --check .
+
+      - name: Rodar os testes
+        run: uv run pytest
