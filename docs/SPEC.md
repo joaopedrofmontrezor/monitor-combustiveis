@@ -197,7 +197,7 @@ Os arquivos são escritos em uma pasta temporária e trocados no final. Uma expo
 
 ## 9. Painel
 
-Projeto PBIP em `powerbi/`. A pasta dos Parquets é um **parâmetro** do Power Query (`PastaExport`, padrão `D:\dev\monitor-combustiveis\data\export\`).
+Projeto PBIP em `powerbi/`. A pasta dos Parquets é um **parâmetro** do Power Query (`PastaExport`, padrão `D:\Arquivos\Documents\dev\monitor-combustiveis\data\export\`).
 
 | Página | Conteúdo |
 |---|---|
@@ -215,7 +215,7 @@ O repositório é **público**.
 - `data/` fica fora do Git: CSVs, banco e Parquets. O `cache.abf` do PBIP também, porque contém os dados.
 - Fixtures são fictícias. O nome de um posto pode ser o nome de uma pessoa.
 - Prints e GIFs do README **não mostram nome, CNPJ nem endereço** de posto.
-- Nenhum caminho com nome de usuário nos arquivos. O projeto mora em `D:\dev\monitor-combustiveis`.
+- Nenhum caminho com nome de usuário nos arquivos. O projeto mora em `D:\Arquivos\Documents\dev\monitor-combustiveis`.
 - Segredos nunca vão para arquivo do repositório. A V1 não precisa de nenhum.
 
 ## 11. Fora do escopo da V1

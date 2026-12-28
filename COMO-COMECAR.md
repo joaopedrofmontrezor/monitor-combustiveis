@@ -5,7 +5,7 @@ Faça os passos 1 a 5 uma vez. Depois, repita o ciclo do passo 6 em cada issue. 
 ## 1. Extrair o kit
 
 ```bash
-mkdir -p /d/dev && cd /d/dev
+mkdir -p /d/Arquivos/Documents/dev && cd /d/Arquivos/Documents/dev
 unzip ~/Downloads/monitor-combustiveis-kit.zip
 cd monitor-combustiveis
 ls -A
@@ -45,7 +45,7 @@ No board, abra **⋯ > Workflows** e confira se "Item closed" está ativo. É el
 
 ## 4. Abrir no Antigravity
 
-1. Abra a pasta `D:\dev\monitor-combustiveis`.
+1. Abra a pasta `D:\Arquivos\Documents\dev\monitor-combustiveis`.
 2. Abra o Claude Code e digite `/issue`. O comando precisa aparecer na lista.
 3. Digite `/permissions` e confira se `git commit` e `git push` estão em **Deny**.
 
