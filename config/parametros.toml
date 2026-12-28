@@ -1,0 +1,19 @@
+# Limites de negócio. O significado de cada um está no docs/SPEC.md (seções 5 e 7).
+
+[limpeza]
+# Fora desta faixa, em R$/litro, o valor é tratado como erro de digitação.
+valor_minimo = "1.00"
+valor_maximo = "20.00"
+
+[ranking]
+minimo_postos = 3
+
+[etanol]
+minimo_postos = 3
+limite_compensa = "0.70"
+limite_depende = "0.75"
+
+[postos]
+minimo_postos = 5
+# 0.05 = 5% acima da média da cidade
+diferenca_muito_acima = "0.05"

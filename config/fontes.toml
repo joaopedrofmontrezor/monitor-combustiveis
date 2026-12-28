@@ -1,0 +1,38 @@
+# Arquivos mensais da ANP usados pelo projeto.
+# URLs copiados da página de dados abertos em 26/12/2026. Eles não seguem um padrão:
+# "cados", "preco" e a falta de ".csv" em abril estão assim na origem. Não corrija.
+
+ufs = ["SP"]
+inicio = "2025-12"
+fim = "2026-11"
+url_base = "https://www.gov.br/anp/pt-br/centrais-de-conteudo/dados-abertos/arquivos/shpc/dsan/"
+
+# O arquivo é salvo em data/raw/ como <mes>_<grupo>.csv
+
+[gasolina-etanol]
+"2025-12" = "2025/precos-gasolina-etanol-12.csv"
+"2026-01" = "2026/01-dados-abertos-precos-gasolina-etanol.csv"
+"2026-02" = "2026/02-cados-abertos-preco-gasolina-etanol.csv"
+"2026-03" = "2026/03-dados-abertos-precos-gasolina-etanol.csv"
+"2026-04" = "2026/04-dados-abertos-precos-gasolina-etanol"
+"2026-05" = "2026/05-dados-abertos-precos-gasolina-etanol.csv"
+"2026-06" = "2026/06-dados-abertos-precos-2026-06-gasolina-etanol.csv"
+"2026-07" = "2026/07-dados-abertos-precos-gasolina-etanol.csv"
+"2026-08" = "2026/08-dados-abertos-precos-2026-08-gasolina-etanol.csv"
+"2026-09" = "2026/09-dados-abertos-precos-2026-09-gasolina-etanol.csv"
+"2026-10" = "2026/10-gasolina-etanol.csv"
+"2026-11" = "2026/11-gasolina-etanol.csv"
+
+[diesel-gnv]
+"2025-12" = "2025/precos-diesel-gnv-12.csv"
+"2026-01" = "2026/01-dados-abertos-precos-diesel-gnv.csv"
+"2026-02" = "2026/02-dados-abertos-precos-diesel-gnv.csv"
+"2026-03" = "2026/03-dados-abertos-precos-diesel-gnv.csv"
+"2026-04" = "2026/04-dados-abertos-precos-diesel-gnv"
+"2026-05" = "2026/05-dados-abertos-precos-diesel-gnv.csv"
+"2026-06" = "2026/06-dados-abertos-precos-2026-06-diesel-gnv.csv"
+"2026-07" = "2026/07-dados-abertos-precos-diesel-gnv.csv"
+"2026-08" = "2026/08-dados-abertos-precos-2026-08-diesel-gnv.csv"
+"2026-09" = "2026/09-dados-abertos-precos-2026-09-diesel-gnv.csv"
+"2026-10" = "2026/10-diesel-gnv.csv"
+"2026-11" = "2026/11-diesel-gnv.csv"

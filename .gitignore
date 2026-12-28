@@ -1,0 +1,31 @@
+# Dados: CSVs da ANP, banco e Parquets ficam só na máquina
+/data/
+*.duckdb
+*.duckdb.wal
+*.parquet
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+/build/
+/dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Power BI: o cache contém os dados, e o localSettings é de cada máquina
+**/.pbi/cache.abf
+**/.pbi/localSettings.json
+*.pbix
+
+# Segredos e configurações locais
+.env*
+!.env.example
+.claude/settings.local.json
+
+# Sistema
+.DS_Store
+Thumbs.db

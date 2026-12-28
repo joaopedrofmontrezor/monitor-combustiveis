@@ -1,0 +1,238 @@
+# Monitor de Combustíveis: especificação do produto
+
+> Documento de referência do projeto. O `CLAUDE.md` traz as regras de trabalho; este arquivo traz **o que** construir.
+
+## 1. Visão geral
+
+O sistema pega os preços de combustíveis publicados pela ANP, organiza tudo em um banco de dados e mostra em um painel onde está caro, onde está barato e quando o etanol compensa.
+
+**Para quem:** motoristas e entregadores, pequenas transportadoras e o portfólio do autor.
+
+**Fluxo:** site da ANP (CSV) → Python (download e carga) → DuckDB (banco) → SQL (limpeza e análise) → Parquet → Power BI (painel).
+
+### Limites que o painel e o README precisam dizer
+
+- A ANP pesquisa uma **amostra** de postos, e a amostra muda de uma semana para outra. Parte da variação pode vir da troca de postos.
+- Os dados **não são em tempo real**.
+- Preço acima da média **não prova abuso**.
+- As médias daqui são **simples, por posto**. A ANP pondera as dela por volume vendido, então os números podem divergir dos oficiais.
+
+### Versões
+
+| Versão | Conteúdo |
+|---|---|
+| V1 | São Paulo, 12 meses, banco, SQL e painel |
+| V2 | Atualização automática, alertas, mais estados |
+| V3 | Previsão de preços (opcional, sem issues por enquanto) |
+
+## 2. Stack
+
+| Camada | Escolha |
+|---|---|
+| Linguagem | Python 3.13, instalado pelo uv (`.python-version`) |
+| Dependências | uv, com `uv.lock` versionado |
+| Banco | DuckDB **2.0.1**, versão exata, em `data/db/monitor.duckdb` |
+| Transformação | Arquivos `.sql` executados pelo Python |
+| Qualidade | ruff e pytest |
+| CI | GitHub Actions |
+| Painel | Power BI Desktop, projeto salvo como PBIP |
+
+Custo zero. Sem Docker na V1: o DuckDB não precisa de servidor.
+
+**Por que Parquet entre o DuckDB e o Power BI:** o Power BI lê Parquet sem instalar nada. O conector do DuckDB é de terceiros e exige liberar extensões sem validação. Além disso, um banco criado no DuckDB 2.0 não abre em versões anteriores, o que quebraria com um driver antigo.
+
+## 3. Fonte de dados
+
+Página: <https://www.gov.br/anp/pt-br/centrais-de-conteudo/dados-abertos/serie-historica-de-precos-de-combustiveis>
+
+- V1 usa os arquivos **mensais** de dez/2025 a nov/2026, em dois grupos: gasolina/etanol e diesel/GNV. São 24 arquivos.
+- Os URLs **não seguem um padrão** (há arquivo sem `.csv` e nome com erro de digitação). Por isso ficam literais em `config/fontes.toml`.
+- Os arquivos cobrem o país todo. Os CSVs ficam inteiros em `data/raw/`, e só as linhas dos estados configurados entram no banco.
+
+### Formato observado
+
+Observado em trechos dos arquivos, não em todos eles. A issue #5 confere os 24.
+
+- Separador `;`, texto entre aspas quando contém `;`, UTF-8 com BOM.
+- Data `DD/MM/AAAA` e valor com vírgula decimal.
+- 16 colunas: `Regiao - Sigla`, `Estado - Sigla`, `Municipio`, `Revenda`, `CNPJ da Revenda`, `Nome da Rua`, `Numero Rua`, `Complemento`, `Bairro`, `Cep`, `Produto`, `Data da Coleta`, `Valor de Venda`, `Valor de Compra`, `Unidade de Medida`, `Bandeira`.
+- `Valor de Compra` só tem dados até agosto de 2020. Não é usado.
+- Já vistos: espaço antes do CNPJ, espaços duplicados e o mesmo bairro com duas grafias.
+
+## 4. Modelo de dados
+
+O banco tem quatro schemas. Todos podem ser recriados a partir de `data/raw/`.
+
+| Schema | Conteúdo |
+|---|---|
+| `raw` | linhas da ANP como vieram, tudo em texto |
+| `staging` | linhas com tipos corrigidos e motivo de rejeição |
+| `modelo` | tabelas finais |
+| `analise` | tabelas prontas para o painel |
+
+### `raw.coletas`
+As 16 colunas como `VARCHAR`, com nomes em snake_case, mais `arquivo_origem` e `linha` (posição do registro no arquivo).
+
+### `modelo.municipios`
+| Coluna | Tipo | Notas |
+|---|---|---|
+| municipio_id | INTEGER pk | |
+| uf | VARCHAR | |
+| nome | VARCHAR | normalizado (L1 e L2) |
+
+Único: (`uf`, `nome`).
+
+### `modelo.postos`
+| Coluna | Tipo | Notas |
+|---|---|---|
+| cnpj | VARCHAR pk | 14 caracteres, sem pontuação |
+| nome | VARCHAR | |
+| bandeira | VARCHAR | a mais recente |
+| logradouro, numero, complemento, bairro, cep | VARCHAR | podem ser nulos |
+| municipio_id | INTEGER fk | |
+
+Os atributos vêm da **coleta mais recente** do posto. Empate: maior `arquivo_origem`, depois maior `linha`.
+
+### `modelo.produtos`
+| Coluna | Tipo | Notas |
+|---|---|---|
+| produto_id | INTEGER pk | |
+| nome | VARCHAR único | |
+| unidade | VARCHAR | `R$/litro` |
+
+Conteúdo fixo na V1: `GASOLINA COMUM`, `GASOLINA ADITIVADA`, `ETANOL`, `DIESEL`, `DIESEL S10`.
+
+### `modelo.precos`
+| Coluna | Tipo | Notas |
+|---|---|---|
+| cnpj | VARCHAR fk | |
+| produto_id | INTEGER fk | |
+| data_coleta | DATE | |
+| semana_inicio | DATE | domingo da semana (seção 6) |
+| bandeira | VARCHAR | a do dia da coleta: o posto pode trocar de marca |
+| valor_venda | DECIMAL(6,3) | |
+| arquivo_origem | VARCHAR | |
+
+Chave: (`cnpj`, `produto_id`, `data_coleta`).
+
+### `modelo.rejeitados`
+Todas as colunas de `raw.coletas` mais `motivo`. Cada linha tem **um** motivo: o da primeira regra que falhou, na ordem da seção 5.
+
+### `modelo.cargas`
+Uma linha por arquivo: `arquivo_origem`, `linhas_uf`, `fora_do_escopo`, `rejeitadas`, `duplicadas`, `aceitas`.
+
+**Conta que sempre fecha:** `linhas_uf = fora_do_escopo + rejeitadas + duplicadas + aceitas`. Se não fechar, o comando termina com erro.
+
+## 5. Regras de limpeza
+
+As regras rodam nesta ordem.
+
+| # | Regra | Se falhar |
+|---|---|---|
+| L1 | Texto: tira espaços das pontas, junta espaços repetidos, passa para maiúsculas. Vazio vira nulo | |
+| L2 | Município: também sem acentos, para `SÃO PAULO` e `SAO PAULO` serem o mesmo | |
+| L3 | Produto: `GASOLINA` vira `GASOLINA COMUM`. GNV e GLP saem como **fora do escopo**, não como rejeitados | `produto_desconhecido` |
+| L4 | CNPJ: remove tudo que não for letra ou número. Precisa ter 12 letras ou números seguidos de 2 números | `cnpj_invalido` |
+| L5 | Data em `DD/MM/AAAA` e existente no calendário | `data_invalida` |
+| L6 | Valor: com vírgula, os pontos são de milhar e a vírgula é o decimal. Sem vírgula, o ponto é o decimal. Precisa ser maior que zero | `valor_invalido` |
+| L7 | Unidade igual a `R$ / litro`, ignorando espaços e maiúsculas | `unidade_invalida` |
+| L8 | Município e nome do posto preenchidos | `campo_obrigatorio_ausente` |
+| L9 | Valor dentro da faixa plausível de `parametros.toml` | `valor_implausivel` |
+| L10 | Bandeira nula vira `NAO INFORMADA`. `BRANCA` é posto sem marca e continua como está | |
+| L11 | Mesmo posto, produto e data, com **o mesmo valor**: fica uma linha, as outras contam como duplicadas | |
+| L12 | Mesmo posto, produto e data, com **valores diferentes**: todas as linhas do grupo são rejeitadas | `preco_conflitante` |
+
+Observações:
+
+- O CNPJ aceita **letras** porque a Receita passou a emitir CNPJ alfanumérico em 2026. Os dígitos verificadores não são conferidos na V1.
+- L9 pega erro de digitação (ex.: `72,90`). Preço alto e plausível **nunca** é removido: ele é justamente o que o painel procura.
+- Em L11, a linha que fica é a de menor `arquivo_origem` e depois menor `linha`.
+- Em L12, não dá para saber qual preço é o certo, e escolher um seria inventar.
+- Bairros com grafias diferentes não são unificados na V1.
+
+## 6. Semana e médias
+
+- A semana vai de **domingo a sábado**, como na divulgação da ANP. Atenção: `date_trunc('week', …)` do DuckDB começa na **segunda**.
+- `semana_inicio` = `CAST(date_trunc('week', data_coleta + 1) - INTERVAL 1 DAY AS DATE)`.
+- Semana **completa** é a que tem os 7 dias dentro do período carregado. "Semana atual" no painel é a última completa. As incompletas ficam marcadas e fora de rankings e variações.
+- **Média em dois passos:** primeiro a média de cada posto na semana, depois a média entre os postos. Assim, posto pesquisado duas vezes não pesa em dobro.
+- A média do **estado** é a média entre todos os postos do estado, não a média das médias das cidades.
+- Toda média é mostrada com a **quantidade de postos**.
+- Variação semanal: compara com a semana imediatamente anterior. Se ela não existir para aquele recorte, a variação é nula, não zero.
+
+## 7. Análises
+
+Os números ficam em `config/parametros.toml`.
+
+### `analise.semanas`
+Uma linha por semana, com `completa` (sim ou não) e `mistura_gasolina` predominante: E30 até 31/07/2026 e E32 a partir de 01/08/2026. Na semana da troca, vale a mistura do maior número de dias.
+
+### `analise.precos_estado` e `analise.precos_cidade`
+Por semana e produto: média, mediana, mínimo, máximo, quantidade de postos e variação semanal. A de cidade tem `entra_no_ranking`: pelo menos **3** postos e semana completa.
+
+### `analise.etanol_gasolina`
+Por cidade e semana: média do etanol, média da gasolina **comum**, `relacao` (etanol ÷ gasolina) e `faixa`. Exige pelo menos **3** postos em cada produto.
+
+| Relação | Faixa |
+|---|---|
+| até 0,70 | `COMPENSA` |
+| acima de 0,70 até 0,75 | `DEPENDE DO CARRO` |
+| acima de 0,75 | `GASOLINA` |
+
+A regra popular é 70%. Testes do Instituto Mauá, com gasolina de 27% de etanol, acharam equilíbrio entre 70,7% e 75,4% conforme o carro. A gasolina tem 32% desde agosto de 2026, em caráter temporário. Por isso existe a faixa do meio.
+
+A comparação usa a relação sem arredondar. O painel também tem um controle **"Limite do meu carro"** (padrão 70%), calculado em DAX. Ele não muda a coluna `faixa`.
+
+### `analise.postos_vs_cidade`
+Por posto, produto e semana: média do posto, média da cidade, `diferenca_pct` e `muito_acima` (diferença de **5%** ou mais, com pelo menos **5** postos na cidade). Com menos postos, a comparação é nula.
+
+### `analise.bandeiras`
+Por semana, produto e bandeira: quantidade de postos, média da `diferenca_pct` e percentual de postos muito acima. Comparar com a própria cidade evita punir a marca que está em cidades mais caras.
+
+## 8. Exportação
+
+`uv run monitor export` grava um Parquet por tabela em `data/export/`: `municipios`, `postos`, `produtos` e as tabelas de `analise`, mais `metadados` (período, data da carga e parâmetros usados).
+
+Os arquivos são escritos em uma pasta temporária e trocados no final. Uma exportação que falhou não deixa o painel com metade dos dados.
+
+## 9. Painel
+
+Projeto PBIP em `powerbi/`. A pasta dos Parquets é um **parâmetro** do Power Query (`PastaExport`, padrão `D:\dev\monitor-combustiveis\data\export\`).
+
+| Página | Conteúdo |
+|---|---|
+| Visão geral | preço médio por produto, variação semanal, histórico com a troca de E30 para E32 marcada |
+| Cidades | ranking das mais caras e mais baratas por produto, com quantidade de postos |
+| Etanol x gasolina | cidades por faixa, histórico da relação e "Limite do meu carro" |
+| Postos e bandeiras | postos muito acima da média da própria cidade e comparação entre bandeiras |
+
+Toda página mostra a semana de referência, a fonte (ANP) e os avisos da seção 1.
+
+## 10. Privacidade e segurança
+
+O repositório é **público**.
+
+- `data/` fica fora do Git: CSVs, banco e Parquets. O `cache.abf` do PBIP também, porque contém os dados.
+- Fixtures são fictícias. O nome de um posto pode ser o nome de uma pessoa.
+- Prints e GIFs do README **não mostram nome, CNPJ nem endereço** de posto.
+- Nenhum caminho com nome de usuário nos arquivos. O projeto mora em `D:\dev\monitor-combustiveis`.
+- Segredos nunca vão para arquivo do repositório. A V1 não precisa de nenhum.
+
+## 11. Fora do escopo da V1
+
+GNV e gás de cozinha, preço de compra, mapa, publicação no serviço do Power BI, aplicativo, alertas, atualização automática e previsão.
+
+## 12. Decisões
+
+Formato: decisão e motivo. (seção; ver #issue)
+
+### Iniciais (Fase 1, dez/2026)
+- V1 com **São Paulo** e os arquivos de **dez/2025 a nov/2026**. O período pega a gasolina antes e depois dos 32% de etanol. (§3)
+- Nomes de tabelas e colunas em português, código em inglês. (§4)
+- Power BI lê Parquet, não o DuckDB direto. (§2)
+- URLs da ANP listados à mão, porque não seguem padrão. (§3)
+- Preço conflitante é rejeitado; preço alto e plausível fica. (§5)
+- Semana de domingo a sábado, igual à ANP. (§6)
+- Etanol em três faixas, não só o corte de 70%. (§7)
+- O limite de 5% e os mínimos de postos são **provisórios** até a issue #13 conferir com os dados reais. (§7)
+- Painel publicado como prints, GIF e PBIP. O serviço do Power BI não aceita e-mail pessoal. (§9)

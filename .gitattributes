@@ -1,0 +1,15 @@
+# Texto sempre em LF no repositório e no checkout, em qualquer SO.
+* text=auto eol=lf
+
+# Fixtures mantêm os bytes exatos (BOM e CRLF fazem parte do teste).
+tests/fixtures/** -text
+
+# Binários
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.parquet binary
+*.duckdb binary
+*.pbix binary
