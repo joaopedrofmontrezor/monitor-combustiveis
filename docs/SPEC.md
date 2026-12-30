@@ -83,6 +83,20 @@ As 16 colunas como `VARCHAR`, na ordem do arquivo: `regiao_sigla`, `estado_sigla
 
 Só entram as linhas das UFs configuradas.
 
+### `staging.coletas`
+Uma linha para cada linha de `raw.coletas`, com as regras L1 a L10 da seção 5 aplicadas. O texto original continua em `raw.coletas`, ligado por `arquivo_origem` e `linha`.
+
+| Coluna | Tipo | Notas |
+|---|---|---|
+| uf, municipio, nome, logradouro, numero, complemento, bairro, cep, produto, unidade | VARCHAR | texto limpo. Vazio é nulo |
+| cnpj | VARCHAR | 14 caracteres, sem pontuação. Nulo se for inválido |
+| bandeira | VARCHAR | nunca nula (L10) |
+| data_coleta | DATE | nula se não puder ser convertida |
+| valor_venda | DECIMAL(18,3) | nulo se não puder ser convertido. Mais largo que em `modelo.precos`, para ler o valor antes de julgar a faixa |
+| fora_do_escopo | BOOLEAN | verdadeiro em GNV e GLP |
+| arquivo_origem, linha | VARCHAR, BIGINT | os mesmos de `raw.coletas` |
+| motivo | VARCHAR | primeira regra que falhou. Nulo se a linha é válida ou está fora do escopo |
+
 ### `modelo.municipios`
 | Coluna | Tipo | Notas |
 |---|---|---|
@@ -284,3 +298,17 @@ Formato: decisão e motivo. (seção; ver #issue)
 - `read_csv` sem `parallel=false`: no DuckDB 2.0.1, essa opção descarta em silêncio as linhas a partir de uma aspa não fechada. No modo padrão, o mesmo arquivo gera erro. (§3; ver #5)
 - `ignore_errors`, `null_padding` e `strict_mode` ficam escritos na chamada, mesmo iguais ao padrão, para uma linha malformada nunca ser pulada ou completada. (§3; ver #5)
 - Dois casos que o DuckDB aceita também são erro: campo com quebra de linha, porque uma aspa aberta por engano junta duas linhas em uma, e 17º campo vazio, porque um `;` sem aspas desloca as colunas quando a bandeira está vazia. (§3; ver #5)
+
+### Limpeza (dez/2026)
+- Todos os SQLs rodam em uma transação: se um falhar, o banco fica como estava. (§4; ver #6)
+- Os limites entram no SQL como parâmetros nomeados com a seção e a chave de `parametros.toml`, como `$limpeza_valor_minimo`, porque `minimo_postos` existe em três seções. Cada instrução recebe só os que usa, já que o DuckDB recusa os que sobram. (§5 e §7; ver #6)
+- Parâmetro preparado não funciona em `CREATE VIEW` no DuckDB 2.0.1. Resultado que depende de um limite precisa ser tabela. (§4; ver #6)
+- Erro de SQL mostra o arquivo, o número da instrução e a mensagem original do DuckDB, em inglês: sem ela não dá para corrigir o SQL. (§5; ver #6)
+- Sem o banco ou sem `raw.coletas`, o `transform` manda rodar o `load` e não cria um banco vazio. (§4; ver #6)
+- L1 também trata tab e espaço não separável (U+00A0) como espaço, e vale para todos os campos. (§5; ver #6)
+- L4: letra acentuada não é removida como pontuação. Ela torna o CNPJ inválido, em vez de encurtá-lo. (§5; ver #6)
+- L5 exige dois dígitos no dia e no mês e quatro no ano. O DuckDB aceitaria `5/1/2026` e leria `05/01/26` como ano 26. (§5; ver #6)
+- L6 aceita até 3 casas decimais. Com mais, o valor é `valor_invalido`, porque a conversão arredondaria o preço em silêncio. Ponto de milhar fora do lugar, sinal e notação científica também são inválidos. (§5; ver #6)
+- L9 inclui os extremos: `1,00` e `20,00` são aceitos. (§5; ver #6)
+- GNV e GLP contam só como fora do escopo, mesmo com outro campo inválido: a L3 vem antes das outras. (§5; ver #6)
+- Campo nulo ou vazio é testado com `IS NULL` antes de cada comparação. Comparação com nulo não é verdadeira, e a linha passaria como válida. (§5; ver #6)

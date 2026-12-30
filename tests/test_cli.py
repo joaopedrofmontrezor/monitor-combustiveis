@@ -8,6 +8,7 @@ from monitor.cli import main
 from monitor.config import load_config
 from monitor.download import DownloadSummary
 from monitor.load import LoadError, LoadSummary
+from monitor.transform import TransformError
 
 COMMANDS = ["download", "load", "transform", "export", "run"]
 
@@ -25,7 +26,7 @@ def test_help_lists_commands_in_portuguese(capsys: pytest.CaptureFixture[str]) -
     assert "roda as quatro etapas em sequência" in output
 
 
-@pytest.mark.parametrize("command", ["transform", "export", "run"])
+@pytest.mark.parametrize("command", ["export", "run"])
 def test_command_not_implemented_warns_and_fails(
     command: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -161,3 +162,32 @@ def test_load_failure_shows_only_the_message(
         "A carga foi cancelada e nada mudou no banco.\n"
     )
     assert "Linhas" not in captured.out
+
+
+def test_transform_uses_config(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = []
+    monkeypatch.setattr(cli, "run_sql_files", lambda *args: calls.append(args))
+
+    assert main(["transform"]) == 0
+    assert calls == [(load_config().parameters, cli.SQL_DIR, cli.DB_PATH)]
+    captured = capsys.readouterr()
+    assert "Transformação concluída." in captured.out
+    assert captured.err == ""
+
+
+def test_transform_failure_shows_only_the_message(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fake(*args: Any) -> None:
+        raise TransformError("01_a.sql: falha na instrução 2.")
+
+    monkeypatch.setattr(cli, "run_sql_files", fake)
+
+    assert main(["transform"]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == (
+        "01_a.sql: falha na instrução 2.\nA transformação foi cancelada e nada mudou no banco.\n"
+    )
+    assert captured.out == ""

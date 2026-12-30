@@ -7,8 +7,10 @@ from collections.abc import Sequence
 from typing import NoReturn
 
 from monitor.config import ConfigError, load_config
+from monitor.database import DB_PATH
 from monitor.download import RAW_DIR, download_files
-from monitor.load import DB_PATH, LoadError, format_count, load_files
+from monitor.load import LoadError, format_count, load_files
+from monitor.transform import SQL_DIR, TransformError, run_sql_files
 
 EXIT_FAILURE = 1
 EXIT_USAGE = 2
@@ -108,6 +110,19 @@ def _run_load() -> int:
     return 0
 
 
+def _run_transform() -> int:
+    parameters = load_config().parameters
+    try:
+        run_sql_files(parameters, SQL_DIR, DB_PATH)
+    except TransformError as error:
+        # O progresso já mostrado precisa sair antes do erro.
+        sys.stdout.flush()
+        print(f"{error}\nA transformação foi cancelada e nada mudou no banco.", file=sys.stderr)
+        return EXIT_FAILURE
+    print("\nTransformação concluída.")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     _use_utf8_output()
     parser = build_parser()
@@ -120,6 +135,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_download(args.force)
         if args.command == "load":
             return _run_load()
+        if args.command == "transform":
+            return _run_transform()
     except ConfigError as error:
         print(error, file=sys.stderr)
         return EXIT_FAILURE
