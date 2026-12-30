@@ -1,82 +1,26 @@
+import shutil
 from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import duckdb
 import pytest
+from sql_database import PARAMETERS, VALID, Database
 
 from monitor.config import Parameters
-from monitor.load import COLUMNS
-from monitor.transform import SQL_DIR, run_scripts
+from monitor.transform import SQL_DIR
 
-PARAMETERS = Parameters(
-    min_plausible_price=Decimal("1.00"),
-    max_plausible_price=Decimal("20.00"),
-    ranking_min_stations=3,
-    ethanol_min_stations=4,
-    ethanol_worth_limit=Decimal("0.70"),
-    ethanol_depends_limit=Decimal("0.75"),
-    city_min_stations=5,
-    far_above_ratio=Decimal("0.05"),
-)
-
-VALID = {
-    "regiao_sigla": "SE",
-    "estado_sigla": "SP",
-    "municipio": "CIDADE FICTICIA",
-    "revenda": "POSTO FICTICIO LTDA",
-    "cnpj_da_revenda": " 00.000.000/0001-01",
-    "nome_da_rua": "RUA INVENTADA",
-    "numero_rua": "1",
-    "complemento": None,
-    "bairro": "BAIRRO TESTE",
-    "cep": "00000-001",
-    "produto": "ETANOL",
-    "data_da_coleta": "05/01/2026",
-    "valor_de_venda": "4,22",
-    "valor_de_compra": None,
-    "unidade_de_medida": "R$ / litro",
-    "bandeira": "BRANCA",
-}
 NBSP = "\u00a0"
 EMPTY = [None, "", "   ", f"\t{NBSP} "]
 
 
-class Database:
-    """Banco em memória com linhas fictícias em raw.coletas."""
-
-    def __init__(self, connection: duckdb.DuckDBPyConnection) -> None:
-        self.connection = connection
-        names = ", ".join(f"{name} VARCHAR" for name in COLUMNS.values())
-        connection.execute("CREATE SCHEMA raw")
-        connection.execute(
-            f"CREATE TABLE raw.coletas ({names}, arquivo_origem VARCHAR, linha BIGINT)"
-        )
-
-    def fill(self, *changes: dict[str, str | None]) -> None:
-        for number, change in enumerate(changes, start=1):
-            assert change.keys() <= VALID.keys()
-            values = [*(VALID | change).values(), "a.csv", number]
-            marks = ", ".join("?" * len(values))
-            self.connection.execute(f"INSERT INTO raw.coletas VALUES ({marks})", values)
-
-    def run(self, parameters: Parameters = PARAMETERS) -> None:
-        run_scripts(self.connection, parameters, SQL_DIR)
-
-    def query(self, sql: str) -> list[tuple]:
-        return self.connection.execute(sql).fetchall()
-
-    def clean(self, columns: str, *changes: dict[str, str | None]) -> list[tuple]:
-        """Limpa as linhas com os SQLs do projeto e devolve as colunas pedidas."""
-        self.fill(*changes)
-        self.run()
-        return self.query(f"SELECT {columns} FROM staging.coletas ORDER BY linha")
-
-
 @pytest.fixture
-def db() -> Iterator[Database]:
+def db(tmp_path: Path) -> Iterator[Database]:
+    """Só com o SQL das regras L1 a L10, para testar staging.coletas isolada."""
+    shutil.copy(SQL_DIR / "01_staging_coletas.sql", tmp_path)
     with duckdb.connect() as connection:
-        yield Database(connection)
+        yield Database(connection, tmp_path)
 
 
 def test_valid_line_gets_types_and_no_reason(db: Database) -> None:

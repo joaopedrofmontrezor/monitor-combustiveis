@@ -97,6 +97,20 @@ Uma linha para cada linha de `raw.coletas`, com as regras L1 a L10 da seção 5 
 | arquivo_origem, linha | VARCHAR, BIGINT | os mesmos de `raw.coletas` |
 | motivo | VARCHAR | primeira regra que falhou. Nulo se a linha é válida ou está fora do escopo |
 
+### `staging.classificadas`
+`staging.coletas` julga cada linha sozinha (L1 a L10), e `staging.classificadas` traz as mesmas linhas já comparadas entre si, com o resultado final (L1 a L12). As tabelas `modelo.precos`, `modelo.postos` e `modelo.cargas` (#8) partem de `staging.classificadas`.
+
+Tem as colunas de `staging.coletas`, com duas diferenças:
+
+| Coluna | Tipo | Notas |
+|---|---|---|
+| duplicada | BOOLEAN | verdadeira nas repetições de L11, menos na linha que fica. Nunca nula |
+| motivo | VARCHAR | inclui `preco_conflitante` (L12) |
+
+Chave: (`arquivo_origem`, `linha`).
+
+Cada linha está em **um** estado: fora do escopo, rejeitada (com `motivo`), duplicada ou aceita. Aceita é a que não está em nenhum dos outros três.
+
 ### `modelo.municipios`
 | Coluna | Tipo | Notas |
 |---|---|---|
@@ -140,7 +154,7 @@ Conteúdo fixo na V1: `GASOLINA COMUM`, `GASOLINA ADITIVADA`, `ETANOL`, `DIESEL`
 Chave: (`cnpj`, `produto_id`, `data_coleta`).
 
 ### `modelo.rejeitados`
-Todas as colunas de `raw.coletas` mais `motivo`. Cada linha tem **um** motivo: o da primeira regra que falhou, na ordem da seção 5.
+Todas as colunas de `raw.coletas`, com o texto original, mais `motivo`. Linha duplicada ou fora do escopo não entra. Cada linha tem **um** motivo: o da primeira regra que falhou, na ordem da seção 5.
 
 ### `modelo.cargas`
 Uma linha por arquivo: `arquivo_origem`, `linhas_uf`, `fora_do_escopo`, `rejeitadas`, `duplicadas`, `aceitas`.
@@ -312,3 +326,10 @@ Formato: decisão e motivo. (seção; ver #issue)
 - L9 inclui os extremos: `1,00` e `20,00` são aceitos. (§5; ver #6)
 - GNV e GLP contam só como fora do escopo, mesmo com outro campo inválido: a L3 vem antes das outras. (§5; ver #6)
 - Campo nulo ou vazio é testado com `IS NULL` antes de cada comparação. Comparação com nulo não é verdadeira, e a linha passaria como válida. (§5; ver #6)
+
+### Duplicados e conflitos (dez/2026)
+- L11 e L12 ficam em uma tabela própria, `staging.classificadas`, e `staging.coletas` continua só com L1 a L10. (§4; ver #7)
+- Só as linhas válidas em L1 a L10 são comparadas. Se o mesmo posto tem `72,90` e `7,29` no mesmo dia, a primeira sai como `valor_implausivel` e a segunda é aceita, sem conflito. (§5; ver #7)
+- Só o preço separa duplicata de conflito. Linhas com o mesmo preço e bandeira ou endereço diferentes são duplicadas, e valem os dados da linha que fica. (§5; ver #7)
+- Em um grupo com conflito, nenhuma linha é marcada como duplicada, nem as de mesmo valor. (§5; ver #7)
+- (`arquivo_origem`, `linha`) é chave primária em `staging.classificadas`. Se o par se repetisse, a junção com `raw.coletas` multiplicaria linhas em `modelo.rejeitados`. Com a chave, o `transform` falha antes disso. (§4; ver #7)
