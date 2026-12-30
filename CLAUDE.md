@@ -16,7 +16,7 @@ Trabalhamos **uma issue por vez**, a partir do board do GitHub. **Você cria a b
 
 1. Confira se a árvore está limpa (`git status`). Se houver alterações pendentes, pare e me avise.
 2. Atualize a main: `git checkout main && git pull`.
-3. Leia a issue: `gh issue view <n> --comments`. Se uma dependência ainda estiver aberta, pare e me avise.
+3. Leia a issue: `gh issue view <n>` (corpo) e depois `gh issue view <n> --comments` (só os comentários). Se uma dependência ainda estiver aberta, pare e me avise.
 4. Releia as seções do `docs/SPEC.md` ligadas à issue e explore o código relevante.
 5. Apresente um **plano curto**: abordagem, arquivos a criar/alterar, dependências novas, mudanças no modelo de dados, nome da branch e dúvidas. **Espere meu ok antes de escrever código.**
 6. Crie a branch e implemente **somente o escopo da issue**. Se encontrar algo fora do escopo, anote e sugira uma nova issue no final.
