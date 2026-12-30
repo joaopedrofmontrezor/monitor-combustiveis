@@ -73,6 +73,15 @@ def load_config(config_dir: Path = CONFIG_DIR) -> Config:
     )
 
 
+def is_allowed_url(url: str) -> bool:
+    """Diz se o URL é https no domínio da ANP. Vale também para o fim de um redirecionamento."""
+    try:
+        parts = urlsplit(url)
+        return parts.scheme == "https" and parts.hostname == ALLOWED_HOST
+    except ValueError:
+        return False
+
+
 class _Table:
     """Tabela do TOML que sabe citar o arquivo e a chave nos erros."""
 
@@ -238,12 +247,7 @@ def _months_between(start: str, end: str) -> Iterator[str]:
 def _check_url(table: _Table, key: str, url: str) -> None:
     if any(char.isspace() for char in url):
         raise table.error(key, "tem espaço ou quebra de linha no URL.")
-    try:
-        parts = urlsplit(url)
-        valid = parts.scheme == "https" and parts.hostname == ALLOWED_HOST
-    except ValueError:
-        valid = False
-    if not valid:
+    if not is_allowed_url(url):
         raise table.error(key, f"precisa ser um URL https do domínio {ALLOWED_HOST}. Veio {url}")
 
 

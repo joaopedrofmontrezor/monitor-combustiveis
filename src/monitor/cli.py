@@ -6,6 +6,9 @@ import sys
 from collections.abc import Sequence
 from typing import NoReturn
 
+from monitor.config import ConfigError, load_config
+from monitor.download import RAW_DIR, download_files
+
 EXIT_FAILURE = 1
 EXIT_USAGE = 2
 
@@ -55,7 +58,12 @@ def build_parser() -> PortugueseParser:
     )
     subparsers = parser.add_subparsers(dest="command", title="comandos", metavar="<comando>")
     for name, summary in COMMANDS.items():
-        subparsers.add_parser(name, help=summary, description=summary).add_help_option()
+        command = subparsers.add_parser(name, help=summary, description=summary)
+        command.add_help_option()
+        if name == "download":
+            command.add_argument(
+                "--force", action="store_true", help="baixa de novo o que já existe"
+            )
     parser.add_help_option()
     return parser
 
@@ -67,6 +75,22 @@ def _use_utf8_output() -> None:
             stream.reconfigure(encoding="utf-8")
 
 
+def _run_download(force: bool) -> int:
+    files = load_config().sources.files
+    summary = download_files(files, RAW_DIR, force=force)
+    print(
+        f"\nBaixados: {len(summary.downloaded)} | Pulados: {len(summary.skipped)}"
+        f" | Com erro: {len(summary.failed)}",
+        flush=True,
+    )
+    if not summary.failed:
+        return 0
+    print("Não foram baixados:", file=sys.stderr)
+    for filename, message in summary.failed.items():
+        print(f"  {filename}: {message}", file=sys.stderr)
+    return EXIT_FAILURE
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     _use_utf8_output()
     parser = build_parser()
@@ -74,5 +98,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command is None:
         parser.print_help(sys.stderr)
         return EXIT_USAGE
+    try:
+        if args.command == "download":
+            return _run_download(args.force)
+    except ConfigError as error:
+        print(error, file=sys.stderr)
+        return EXIT_FAILURE
+    except KeyboardInterrupt:
+        print("\nInterrompido.", file=sys.stderr)
+        return EXIT_FAILURE
     print(f"O comando '{args.command}' ainda não foi implementado.", file=sys.stderr)
     return EXIT_FAILURE
