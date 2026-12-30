@@ -4,7 +4,6 @@ import csv
 import re
 import sys
 from collections.abc import Iterable, Sequence
-from contextlib import closing
 from dataclasses import dataclass
 from itertools import zip_longest
 from pathlib import Path
@@ -12,8 +11,7 @@ from pathlib import Path
 import duckdb
 
 from monitor.config import UFS, SourceFile
-
-DB_PATH = Path(__file__).resolve().parents[2] / "data" / "db" / "monitor.duckdb"
+from monitor.database import transaction
 
 # Cabeçalho da ANP, na ordem do arquivo, e o nome da coluna no banco.
 COLUMNS = {
@@ -105,32 +103,21 @@ def load_files(
     """Refaz `raw.coletas` com os arquivos, em uma transação. Se um falhar, nada muda."""
     _check_files(files, raw_dir)
     read = loaded = 0
-    # Fechar a conexão sem COMMIT desfaz a transação, inclusive em erro e Ctrl+C.
-    with closing(_connect(db_path)) as connection:
-        try:
-            connection.execute("BEGIN")
-            connection.execute("CREATE SCHEMA IF NOT EXISTS raw")
-            connection.execute(_CREATE_TABLE)
-            for position, file in enumerate(files, start=1):
-                print(f"[{position}/{len(files)}] {file.filename}: ", end="", flush=True)
-                file_read, file_loaded, missing = _load_file(connection, raw_dir, file, ufs)
-                read += file_read
-                loaded += file_loaded
-                print(f"{format_count(file_read)} lidas, {format_count(file_loaded)} carregadas")
-                if missing:
-                    sys.stdout.flush()
-                    print(
-                        f"  Aviso: {file.filename} não tem linhas de {', '.join(missing)}.",
-                        file=sys.stderr,
-                    )
-            connection.execute("COMMIT")
-        except RuntimeError as error:
-            # É assim que o DuckDB entrega um Ctrl+C no meio de uma consulta.
-            if str(error) == "Query interrupted":
-                raise KeyboardInterrupt from error
-            raise
-        except duckdb.Error as error:
-            raise LoadError(f"{db_path.name}: falha ao gravar ({type(error).__name__}).") from error
+    with transaction(db_path, LoadError) as connection:
+        connection.execute("CREATE SCHEMA IF NOT EXISTS raw")
+        connection.execute(_CREATE_TABLE)
+        for position, file in enumerate(files, start=1):
+            print(f"[{position}/{len(files)}] {file.filename}: ", end="", flush=True)
+            file_read, file_loaded, missing = _load_file(connection, raw_dir, file, ufs)
+            read += file_read
+            loaded += file_loaded
+            print(f"{format_count(file_read)} lidas, {format_count(file_loaded)} carregadas")
+            if missing:
+                sys.stdout.flush()
+                print(
+                    f"  Aviso: {file.filename} não tem linhas de {', '.join(missing)}.",
+                    file=sys.stderr,
+                )
     return LoadSummary(files=len(files), read=read, loaded=loaded)
 
 
@@ -184,24 +171,6 @@ def _check_header(filename: str, header: Sequence[str]) -> None:
         else:
             problem = f"tem '{found}' na coluna {position}, onde deveria estar '{expected}'"
         raise LoadError(f"{filename}: o cabeçalho {problem}.")
-
-
-def _connect(db_path: Path) -> duckdb.DuckDBPyConnection:
-    try:
-        db_path.parent.mkdir(parents=True, exist_ok=True)
-        # É o padrão. Fica explícito porque a ordem do read_csv, usada em `linha`, depende dele.
-        return duckdb.connect(db_path, config={"preserve_insertion_order": True})
-    except (duckdb.Error, OSError) as error:
-        message = str(error)
-        # O primeiro texto vem no Windows, o segundo no Linux e no macOS.
-        if "already open" in message or "Could not set lock" in message:
-            raise LoadError(
-                f"{db_path.name}: o banco está aberto em outro programa. "
-                "Feche-o e rode o comando de novo."
-            ) from error
-        raise LoadError(
-            f"{db_path.name}: não foi possível abrir o banco ({type(error).__name__})."
-        ) from error
 
 
 def _load_file(
