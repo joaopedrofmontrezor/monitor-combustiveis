@@ -51,12 +51,15 @@ Página: <https://www.gov.br/anp/pt-br/centrais-de-conteudo/dados-abertos/serie-
 
 ### Formato observado
 
-Observado em trechos dos arquivos, não em todos eles. A issue #5 confere os 24.
+Conferido nos 24 arquivos de dez/2025 a nov/2026 (#5). Somados, eles têm 867.777 linhas, das quais 241.756 são de SP.
 
-- Separador `;`, texto entre aspas quando contém `;`, UTF-8 com BOM.
-- Data `DD/MM/AAAA` e valor com vírgula decimal.
-- 16 colunas: `Regiao - Sigla`, `Estado - Sigla`, `Municipio`, `Revenda`, `CNPJ da Revenda`, `Nome da Rua`, `Numero Rua`, `Complemento`, `Bairro`, `Cep`, `Produto`, `Data da Coleta`, `Valor de Venda`, `Valor de Compra`, `Unidade de Medida`, `Bandeira`.
-- `Valor de Compra` só tem dados até agosto de 2020. Não é usado.
+- Separador `;`, texto entre aspas quando contém `;`, UTF-8 com BOM e fim de linha CRLF. Nenhuma linha malformada e nenhum campo com quebra de linha.
+- Data `DD/MM/AAAA` e valor com vírgula decimal, em todas as linhas.
+- Os 24 arquivos têm o mesmo cabeçalho, com 16 colunas, nesta ordem: `Regiao - Sigla`, `Estado - Sigla`, `Municipio`, `Revenda`, `CNPJ da Revenda`, `Nome da Rua`, `Numero Rua`, `Complemento`, `Bairro`, `Cep`, `Produto`, `Data da Coleta`, `Valor de Venda`, `Valor de Compra`, `Unidade de Medida`, `Bandeira`.
+- Produtos no grupo gasolina/etanol: `GASOLINA`, `GASOLINA ADITIVADA` e `ETANOL`. No grupo diesel/GNV: `DIESEL`, `DIESEL S10` e `GNV`. **Não há GLP** nesses arquivos.
+- Unidades: `R$ / litro` nos combustíveis líquidos e `R$ / m³` no GNV.
+- As 27 UFs aparecem em todos os arquivos, sempre com a sigla em maiúsculas e sem espaços.
+- `Valor de Compra` só tem dados até agosto de 2020. Está vazio nos 24 arquivos e não é usado.
 - Já vistos: espaço antes do CNPJ, espaços duplicados e o mesmo bairro com duas grafias.
 
 ## 4. Modelo de dados
@@ -71,7 +74,14 @@ O banco tem quatro schemas. Todos podem ser recriados a partir de `data/raw/`.
 | `analise` | tabelas prontas para o painel |
 
 ### `raw.coletas`
-As 16 colunas como `VARCHAR`, com nomes em snake_case, mais `arquivo_origem` e `linha` (posição do registro no arquivo).
+As 16 colunas como `VARCHAR`, na ordem do arquivo: `regiao_sigla`, `estado_sigla`, `municipio`, `revenda`, `cnpj_da_revenda`, `nome_da_rua`, `numero_rua`, `complemento`, `bairro`, `cep`, `produto`, `data_da_coleta`, `valor_de_venda`, `valor_de_compra`, `unidade_de_medida` e `bandeira`. Campo vazio é nulo.
+
+| Coluna | Tipo | Notas |
+|---|---|---|
+| arquivo_origem | VARCHAR | nome do arquivo em `data/raw/` |
+| linha | BIGINT | posição do registro no arquivo, com todas as UFs. O primeiro depois do cabeçalho é 1 |
+
+Só entram as linhas das UFs configuradas.
 
 ### `modelo.municipios`
 | Coluna | Tipo | Notas |
@@ -262,3 +272,15 @@ Formato: decisão e motivo. (seção; ver #issue)
 - A validação confere o tamanho, quando o servidor informa, e o começo do cabeçalho. O cabeçalho completo é conferido na carga. (§3; ver #4 e #5)
 - A resposta final, depois de redirecionamentos, também precisa ser `https` em `www.gov.br`. (§3; ver #4)
 - O User-Agent é o nome e a versão do pacote, sem link para o repositório. (§3; ver #4)
+
+### Carga (dez/2026)
+- Uma transação para a carga inteira: se um arquivo falhar, o banco fica como estava, sem misturar meses novos e antigos. (§4; ver #5)
+- Cada `load` refaz `raw.coletas` por completo. Um mês ou uma UF retirados da configuração também saem do banco. (§4; ver #5)
+- Presença, codificação e cabeçalho de todos os arquivos são conferidos antes de abrir o banco. (§3; ver #5)
+- `linha` é calculada com o arquivo inteiro, antes do filtro de UF, com `row_number() OVER ()`. A documentação do DuckDB 2.0 garante a ordem do arquivo no `read_csv`, com `preserve_insertion_order` ligado, e em janelas com `OVER ()` vazio. Na prática, essa janela faz cada arquivo ser lido em sequência. (§4; ver #5)
+- Campo vazio vira nulo já em `raw`, que é o padrão do DuckDB. A regra L1 faria o mesmo. (§4 e §5; ver #5)
+- O filtro de UF ignora espaços e maiúsculas só na comparação; o valor gravado é o original. UF vazia ou fora das 27 siglas é erro, porque o filtro descartaria a linha em silêncio. (§4; ver #5)
+- UF configurada sem nenhuma linha em um arquivo gera aviso, não erro. (§3; ver #5)
+- `read_csv` sem `parallel=false`: no DuckDB 2.0.1, essa opção descarta em silêncio as linhas a partir de uma aspa não fechada. No modo padrão, o mesmo arquivo gera erro. (§3; ver #5)
+- `ignore_errors`, `null_padding` e `strict_mode` ficam escritos na chamada, mesmo iguais ao padrão, para uma linha malformada nunca ser pulada ou completada. (§3; ver #5)
+- Dois casos que o DuckDB aceita também são erro: campo com quebra de linha, porque uma aspa aberta por engano junta duas linhas em uma, e 17º campo vazio, porque um `;` sem aspas desloca as colunas quando a bandeira está vazia. (§3; ver #5)

@@ -8,6 +8,7 @@ from typing import NoReturn
 
 from monitor.config import ConfigError, load_config
 from monitor.download import RAW_DIR, download_files
+from monitor.load import DB_PATH, LoadError, format_count, load_files
 
 EXIT_FAILURE = 1
 EXIT_USAGE = 2
@@ -91,6 +92,22 @@ def _run_download(force: bool) -> int:
     return EXIT_FAILURE
 
 
+def _run_load() -> int:
+    sources = load_config().sources
+    try:
+        summary = load_files(sources.files, sources.ufs, RAW_DIR, DB_PATH)
+    except LoadError as error:
+        # O progresso pode ter parado no meio de uma linha.
+        print(flush=True)
+        print(f"{error}\nA carga foi cancelada e nada mudou no banco.", file=sys.stderr)
+        return EXIT_FAILURE
+    print(
+        f"\nArquivos: {summary.files} | Linhas lidas: {format_count(summary.read)}"
+        f" | Linhas carregadas: {format_count(summary.loaded)}"
+    )
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     _use_utf8_output()
     parser = build_parser()
@@ -101,6 +118,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "download":
             return _run_download(args.force)
+        if args.command == "load":
+            return _run_load()
     except ConfigError as error:
         print(error, file=sys.stderr)
         return EXIT_FAILURE
