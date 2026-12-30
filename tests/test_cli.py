@@ -7,6 +7,7 @@ from monitor import cli
 from monitor.cli import main
 from monitor.config import load_config
 from monitor.download import DownloadSummary
+from monitor.load import LoadError, LoadSummary
 
 COMMANDS = ["download", "load", "transform", "export", "run"]
 
@@ -24,7 +25,7 @@ def test_help_lists_commands_in_portuguese(capsys: pytest.CaptureFixture[str]) -
     assert "roda as quatro etapas em sequência" in output
 
 
-@pytest.mark.parametrize("command", [name for name in COMMANDS if name != "download"])
+@pytest.mark.parametrize("command", ["transform", "export", "run"])
 def test_command_not_implemented_warns_and_fails(
     command: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -125,3 +126,38 @@ def test_interruption_ends_with_short_message(
 
     assert main(["download"]) == 1
     assert capsys.readouterr().err == "\nInterrompido.\n"
+
+
+def test_load_uses_config_and_prints_total(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = []
+
+    def fake(files: Any, ufs: Any, raw_dir: Path, db_path: Path) -> LoadSummary:
+        calls.append((len(files), ufs, raw_dir, db_path))
+        return LoadSummary(files=24, read=1_234_567, loaded=8_900)
+
+    monkeypatch.setattr(cli, "load_files", fake)
+
+    assert main(["load"]) == 0
+    assert calls == [(24, ("SP",), cli.RAW_DIR, cli.DB_PATH)]
+    captured = capsys.readouterr()
+    assert "Arquivos: 24 | Linhas lidas: 1.234.567 | Linhas carregadas: 8.900" in captured.out
+    assert captured.err == ""
+
+
+def test_load_failure_shows_only_the_message(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fake(*args: Any) -> LoadSummary:
+        raise LoadError("a.csv: a linha 4 do arquivo está malformada.")
+
+    monkeypatch.setattr(cli, "load_files", fake)
+
+    assert main(["load"]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == (
+        "a.csv: a linha 4 do arquivo está malformada.\n"
+        "A carga foi cancelada e nada mudou no banco.\n"
+    )
+    assert "Linhas" not in captured.out
