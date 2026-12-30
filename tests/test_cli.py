@@ -8,6 +8,7 @@ from monitor.cli import main
 from monitor.config import load_config
 from monitor.download import DownloadSummary
 from monitor.load import LoadError, LoadSummary
+from monitor.report import Report, ReportError
 from monitor.transform import TransformError
 
 COMMANDS = ["download", "load", "transform", "export", "run"]
@@ -170,11 +171,33 @@ def test_transform_uses_config(
     calls = []
     monkeypatch.setattr(cli, "run_sql_files", lambda *args: calls.append(args))
 
+    def fake_report(db_path: Path) -> Report:
+        calls.append(db_path)
+        return Report(files=[("a.csv", 1_234, 0, 0, 0, 1_234)], reasons=[])
+
+    monkeypatch.setattr(cli, "read_report", fake_report)
+
     assert main(["transform"]) == 0
-    assert calls == [(load_config().parameters, cli.SQL_DIR, cli.DB_PATH)]
+    assert calls == [(load_config().parameters, cli.SQL_DIR, cli.DB_PATH), cli.DB_PATH]
     captured = capsys.readouterr()
     assert "Transformação concluída." in captured.out
+    assert "1.234" in captured.out
     assert captured.err == ""
+
+
+def test_report_failure_says_the_model_was_saved(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fake_report(db_path: Path) -> Report:
+        raise ReportError("banco: não foi possível ler o resumo.")
+
+    monkeypatch.setattr(cli, "run_sql_files", lambda *args: None)
+    monkeypatch.setattr(cli, "read_report", fake_report)
+
+    assert main(["transform"]) == 1
+    assert capsys.readouterr().err == (
+        "banco: não foi possível ler o resumo.\nO modelo foi gravado; só o resumo falhou.\n"
+    )
 
 
 def test_transform_failure_shows_only_the_message(

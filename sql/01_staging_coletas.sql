@@ -80,6 +80,9 @@ SELECT
         ) THEN 'produto_desconhecido' -- L3
         WHEN cnpj IS NULL THEN 'cnpj_invalido' -- L4
         WHEN data_coleta IS NULL THEN 'data_invalida' -- L5
+        -- L5. O nome do arquivo começa com o mês (AAAA-MM). Sem mês no nome, nenhuma data serve.
+        WHEN strftime(data_coleta, '%Y-%m') IS DISTINCT FROM left(arquivo_origem, 7)
+        THEN 'data_fora_do_arquivo'
         WHEN valor_venda IS NULL OR valor_venda <= 0 THEN 'valor_invalido' -- L6
         WHEN unidade IS NULL OR replace(unidade, ' ', '') <> 'R$/LITRO'
         THEN 'unidade_invalida' -- L7

@@ -40,6 +40,19 @@ VALID = {
 }
 
 
+# O nome começa com o mês das datas, como nos arquivos da ANP.
+FILE = "2026-01_a.csv"
+
+
+def insert_line(
+    connection: duckdb.DuckDBPyConnection, file: str, line: int, change: dict[str, str | None]
+) -> None:
+    assert change.keys() <= VALID.keys()
+    values = [*(VALID | change).values(), file, line]
+    marks = ", ".join("?" * len(values))
+    connection.execute(f"INSERT INTO raw.coletas VALUES ({marks})", values)
+
+
 class Database:
     """Banco em memória com linhas fictícias em raw.coletas."""
 
@@ -52,15 +65,12 @@ class Database:
             f"CREATE TABLE raw.coletas ({names}, arquivo_origem VARCHAR, linha BIGINT)"
         )
 
-    def fill(self, *changes: dict[str, str | None], file: str = "a.csv") -> None:
+    def fill(self, *changes: dict[str, str | None], file: str = FILE) -> None:
         for number, change in enumerate(changes, start=1):
             self.insert(file, number, change)
 
     def insert(self, file: str, line: int, change: dict[str, str | None]) -> None:
-        assert change.keys() <= VALID.keys()
-        values = [*(VALID | change).values(), file, line]
-        marks = ", ".join("?" * len(values))
-        self.connection.execute(f"INSERT INTO raw.coletas VALUES ({marks})", values)
+        insert_line(self.connection, file, line, change)
 
     def run(self, parameters: Parameters = PARAMETERS) -> None:
         run_scripts(self.connection, parameters, self.sql_dir)
@@ -68,8 +78,8 @@ class Database:
     def query(self, sql: str) -> list[tuple]:
         return self.connection.execute(sql).fetchall()
 
-    def clean(self, columns: str, *changes: dict[str, str | None]) -> list[tuple]:
+    def clean(self, columns: str, *changes: dict[str, str | None], file: str = FILE) -> list[tuple]:
         """Limpa as linhas com os SQLs do projeto e devolve as colunas pedidas."""
-        self.fill(*changes)
+        self.fill(*changes, file=file)
         self.run()
         return self.query(f"SELECT {columns} FROM staging.coletas ORDER BY linha")
