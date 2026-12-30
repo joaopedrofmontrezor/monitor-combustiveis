@@ -10,6 +10,7 @@ from monitor.config import ConfigError, load_config
 from monitor.database import DB_PATH
 from monitor.download import RAW_DIR, download_files
 from monitor.load import LoadError, format_count, load_files
+from monitor.report import ReportError, format_report, read_report
 from monitor.transform import SQL_DIR, TransformError, run_sql_files
 
 EXIT_FAILURE = 1
@@ -119,7 +120,13 @@ def _run_transform() -> int:
         sys.stdout.flush()
         print(f"{error}\nA transformação foi cancelada e nada mudou no banco.", file=sys.stderr)
         return EXIT_FAILURE
-    print("\nTransformação concluída.")
+    print("\nTransformação concluída.\n", flush=True)
+    try:
+        report = read_report(DB_PATH)
+    except ReportError as error:
+        print(f"{error}\nO modelo foi gravado; só o resumo falhou.", file=sys.stderr)
+        return EXIT_FAILURE
+    print(format_report(report))
     return 0
 
 

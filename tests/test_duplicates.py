@@ -120,22 +120,22 @@ def results_in_every_order(lines: list[Line], columns: str) -> list[tuple]:
 def test_first_file_and_then_first_line_wins_in_any_order() -> None:
     # Mesmo preço, bandeiras diferentes. 9 vem antes de 10: a linha é comparada como número.
     lines: list[Line] = [
-        ("b.csv", 1, {"bandeira": "BANDEIRA X"}),
-        ("a.csv", 10, {"bandeira": "BANDEIRA Y"}),
-        ("a.csv", 9, {"bandeira": "BRANCA"}),
+        ("2026-01_b.csv", 1, {"bandeira": "BANDEIRA X"}),
+        ("2026-01_a.csv", 10, {"bandeira": "BANDEIRA Y"}),
+        ("2026-01_a.csv", 9, {"bandeira": "BRANCA"}),
     ]
     assert results_in_every_order(lines, "arquivo_origem, linha, bandeira, duplicada, motivo") == [
-        ("a.csv", 9, "BRANCA", False, None),
-        ("a.csv", 10, "BANDEIRA Y", True, None),
-        ("b.csv", 1, "BANDEIRA X", True, None),
+        ("2026-01_a.csv", 9, "BRANCA", False, None),
+        ("2026-01_a.csv", 10, "BANDEIRA Y", True, None),
+        ("2026-01_b.csv", 1, "BANDEIRA X", True, None),
     ]
 
 
 def test_conflict_between_files_in_any_order() -> None:
     lines: list[Line] = [
-        ("a.csv", 1, price("5,99")),
-        ("b.csv", 1, price("5,99")),
-        ("c.csv", 1, price("6,09")),
+        ("2026-01_a.csv", 1, price("5,99")),
+        ("2026-01_b.csv", 1, price("5,99")),
+        ("2026-01_c.csv", 1, price("6,09")),
     ]
     assert results_in_every_order(lines, "duplicada, motivo") == [CONFLICT] * 3
 
@@ -173,7 +173,7 @@ def test_rejected_keeps_the_original_text(db: Database) -> None:
     change = price(" 72,90 ", municipio="São  Fictício", complemento="", produto=" etanol")
     classify(db, {}, change)
     assert db.query("SELECT * FROM modelo.rejeitados") == [
-        (*(VALID | change).values(), "a.csv", 2, "valor_implausivel")
+        (*(VALID | change).values(), "2026-01_a.csv", 2, "valor_implausivel")
     ]
 
 
@@ -197,8 +197,8 @@ def test_new_tables_columns(db: Database) -> None:
 
 
 def test_repeated_origin_is_an_error(db: Database) -> None:
-    db.insert("a.csv", 1, price("abc"))
-    db.insert("a.csv", 1, price("abc"))
+    db.insert("2026-01_a.csv", 1, price("abc"))
+    db.insert("2026-01_a.csv", 1, price("abc"))
     with pytest.raises(TransformError, match=r"^02_staging_classificadas\.sql: .*Constraint"):
         db.run()
 
@@ -222,7 +222,7 @@ MIXED: list[Change] = [
 
 def test_every_line_has_exactly_one_state(db: Database) -> None:
     db.fill(*MIXED)
-    db.fill(*MIXED, file="b.csv")
+    db.fill(*MIXED, file="2026-01_b.csv")
     db.run()
     check_invariants(db)
     assert db.query(

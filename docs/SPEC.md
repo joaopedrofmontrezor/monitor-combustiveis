@@ -98,7 +98,7 @@ Uma linha para cada linha de `raw.coletas`, com as regras L1 a L10 da seção 5 
 | motivo | VARCHAR | primeira regra que falhou. Nulo se a linha é válida ou está fora do escopo |
 
 ### `staging.classificadas`
-`staging.coletas` julga cada linha sozinha (L1 a L10), e `staging.classificadas` traz as mesmas linhas já comparadas entre si, com o resultado final (L1 a L12). As tabelas `modelo.precos`, `modelo.postos` e `modelo.cargas` (#8) partem de `staging.classificadas`.
+`staging.coletas` julga cada linha sozinha (L1 a L10), e `staging.classificadas` traz as mesmas linhas já comparadas entre si, com o resultado final (L1 a L12). As tabelas do schema `modelo` partem de `staging.classificadas`.
 
 Tem as colunas de `staging.coletas`, com duas diferenças:
 
@@ -129,7 +129,7 @@ Cada linha está em **um** estado: fora do escopo, rejeitada (com `motivo`), dup
 | logradouro, numero, complemento, bairro, cep | VARCHAR | podem ser nulos |
 | municipio_id | INTEGER fk | |
 
-Os atributos vêm da **coleta mais recente** do posto. Empate: maior `arquivo_origem`, depois maior `linha`.
+Só entram postos com pelo menos uma linha aceita. Os atributos vêm todos da mesma linha, a da **coleta mais recente** aceita do posto. Empate: maior `arquivo_origem`, depois maior `linha`. Um atributo nulo nessa linha fica nulo.
 
 ### `modelo.produtos`
 | Coluna | Tipo | Notas |
@@ -157,9 +157,9 @@ Chave: (`cnpj`, `produto_id`, `data_coleta`).
 Todas as colunas de `raw.coletas`, com o texto original, mais `motivo`. Linha duplicada ou fora do escopo não entra. Cada linha tem **um** motivo: o da primeira regra que falhou, na ordem da seção 5.
 
 ### `modelo.cargas`
-Uma linha por arquivo: `arquivo_origem`, `linhas_uf`, `fora_do_escopo`, `rejeitadas`, `duplicadas`, `aceitas`.
+Uma linha por arquivo: `arquivo_origem`, `linhas_uf`, `fora_do_escopo`, `rejeitadas`, `duplicadas`, `aceitas`. Arquivo sem nenhuma linha das UFs configuradas não aparece.
 
-**Conta que sempre fecha:** `linhas_uf = fora_do_escopo + rejeitadas + duplicadas + aceitas`. Se não fechar, o comando termina com erro.
+**Conta que sempre fecha:** `linhas_uf = fora_do_escopo + rejeitadas + duplicadas + aceitas`. Se não fechar, o comando termina com erro, e o banco fica como estava. O comando também confere que a soma de `aceitas` é o total de `modelo.precos` e que nenhum arquivo de `raw.coletas` ficou de fora.
 
 ## 5. Regras de limpeza
 
@@ -172,6 +172,7 @@ As regras rodam nesta ordem.
 | L3 | Produto: `GASOLINA` vira `GASOLINA COMUM`. GNV e GLP saem como **fora do escopo**, não como rejeitados | `produto_desconhecido` |
 | L4 | CNPJ: remove tudo que não for letra ou número. Precisa ter 12 letras ou números seguidos de 2 números | `cnpj_invalido` |
 | L5 | Data em `DD/MM/AAAA` e existente no calendário | `data_invalida` |
+| | Complemento da L5: data dentro do mês do arquivo, que é o começo de `arquivo_origem` (`AAAA-MM`) | `data_fora_do_arquivo` |
 | L6 | Valor: com vírgula, os pontos são de milhar e a vírgula é o decimal. Sem vírgula, o ponto é o decimal. Precisa ser maior que zero | `valor_invalido` |
 | L7 | Unidade igual a `R$ / litro`, ignorando espaços e maiúsculas | `unidade_invalida` |
 | L8 | Município e nome do posto preenchidos | `campo_obrigatorio_ausente` |
@@ -183,6 +184,7 @@ As regras rodam nesta ordem.
 Observações:
 
 - O CNPJ aceita **letras** porque a Receita passou a emitir CNPJ alfanumérico em 2026. Os dígitos verificadores não são conferidos na V1.
+- O complemento da L5 pega ano ou mês digitado errado: `05/01/2062` existe no calendário e criaria uma semana falsa no painel.
 - L9 pega erro de digitação (ex.: `72,90`). Preço alto e plausível **nunca** é removido: ele é justamente o que o painel procura.
 - Em L11, a linha que fica é a de menor `arquivo_origem` e depois menor `linha`.
 - Em L12, não dá para saber qual preço é o certo, e escolher um seria inventar.
@@ -333,3 +335,13 @@ Formato: decisão e motivo. (seção; ver #issue)
 - Só o preço separa duplicata de conflito. Linhas com o mesmo preço e bandeira ou endereço diferentes são duplicadas, e valem os dados da linha que fica. (§5; ver #7)
 - Em um grupo com conflito, nenhuma linha é marcada como duplicada, nem as de mesmo valor. (§5; ver #7)
 - (`arquivo_origem`, `linha`) é chave primária em `staging.classificadas`. Se o par se repetisse, a junção com `raw.coletas` multiplicaria linhas em `modelo.rejeitados`. Com a chave, o `transform` falha antes disso. (§4; ver #7)
+
+### Modelo e relatório de carga (dez/2026)
+- Data fora do mês do arquivo é rejeitada com `data_fora_do_arquivo`, como complemento da L5 e antes da L6. Arquivo sem o mês no começo do nome tem todas as datas recusadas, para nenhuma passar sem conferência. (§5; ver #8)
+- Só as linhas aceitas formam o modelo. Posto sem nenhuma linha aceita fica fora de `modelo.postos`, porque não teria preço para mostrar. As linhas recusadas dele continuam em `modelo.rejeitados`. (§4; ver #8)
+- Arquivo sem linhas das UFs configuradas fica fora de `modelo.cargas`: ele não deixa rastro em `raw.coletas`, e o `load` já avisa. (§4; ver #8)
+- `municipio_id` segue a ordem de `uf` e `nome`. Os mesmos dados geram os mesmos ids, mas um município novo pode mudar os seguintes. O id só vale dentro de uma mesma execução do `transform`. (§4; ver #8)
+- As tabelas com chave estrangeira são apagadas e criadas de novo, primeiro as que têm a referência: o DuckDB 2.0.1 recusa `CREATE OR REPLACE` em tabela referenciada. (§4; ver #8)
+- Em `modelo.cargas`, cada número é contado na tabela de destino: `linhas_uf` em `raw.coletas`, `rejeitadas` em `modelo.rejeitados`, `aceitas` em `modelo.precos` e os outros dois em `staging.classificadas`. Contados todos na mesma tabela, eles fechariam mesmo com linhas perdidas no caminho. (§4; ver #8)
+- A conferência fica em SQL, em um arquivo próprio, e usa `error()` para cancelar a transação. A mensagem cita cada arquivo com diferença e os cinco números. (§4; ver #8)
+- O resumo do terminal é lido depois da gravação. Se só ele falhar, o comando termina com erro e avisa que o modelo foi gravado. (§4; ver #8)

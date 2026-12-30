@@ -41,7 +41,7 @@ def test_valid_line_gets_types_and_no_reason(db: Database) -> None:
             date(2026, 1, 5),
             Decimal("4.220"),
             False,
-            "a.csv",
+            "2026-01_a.csv",
             1,
             None,
         )
@@ -187,7 +187,9 @@ def test_invalid_cnpj(db: Database, cnpj: str | None) -> None:
     ("text", "parsed"), [("31/01/2026", date(2026, 1, 31)), ("29/02/2028", date(2028, 2, 29))]
 )
 def test_valid_date(db: Database, text: str, parsed: date) -> None:
-    assert db.clean("data_coleta, motivo", {"data_da_coleta": text}) == [(parsed, None)]
+    file = f"{parsed:%Y-%m}_a.csv"
+    found = db.clean("data_coleta, motivo", {"data_da_coleta": text}, file=file)
+    assert found == [(parsed, None)]
 
 
 @pytest.mark.parametrize(
@@ -208,6 +210,27 @@ def test_valid_date(db: Database, text: str, parsed: date) -> None:
 def test_invalid_date(db: Database, text: str | None) -> None:
     found = db.clean("data_coleta, motivo", {"data_da_coleta": text})
     assert found == [(None, "data_invalida")]
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        pytest.param("31/01/2026", "data_fora_do_arquivo", id="dia anterior"),
+        pytest.param("01/02/2026", None, id="primeiro dia"),
+        pytest.param("28/02/2026", None, id="ultimo dia"),
+        pytest.param("01/03/2026", "data_fora_do_arquivo", id="dia seguinte"),
+        pytest.param("05/02/2025", "data_fora_do_arquivo", id="mesmo mes, ano anterior"),
+        pytest.param("05/02/2062", "data_fora_do_arquivo", id="mesmo mes, ano trocado"),
+    ],
+)
+def test_date_must_be_in_the_month_of_the_file(db: Database, text: str, reason: str | None) -> None:
+    found = db.clean("motivo", {"data_da_coleta": text}, file="2026-02_a.csv")
+    assert found == [(reason,)]
+
+
+@pytest.mark.parametrize("file", ["a.csv", "", "2026_01_a.csv", "gasolina_2026-01.csv"])
+def test_file_without_month_in_the_name_has_no_valid_date(db: Database, file: str) -> None:
+    assert db.clean("motivo", {}, file=file) == [("data_fora_do_arquivo",)]
 
 
 # L6 e L9
@@ -309,6 +332,7 @@ INVALID_IN_ORDER = [
     ("produto_desconhecido", {"produto": "QUEROSENE"}),
     ("cnpj_invalido", {"cnpj_da_revenda": "123"}),
     ("data_invalida", {"data_da_coleta": "31/02/2026"}),
+    ("data_fora_do_arquivo", {"data_da_coleta": "05/01/2062"}),
     ("valor_invalido", {"valor_de_venda": "abc"}),
     ("unidade_invalida", {"unidade_de_medida": "R$ / m³"}),
     ("campo_obrigatorio_ausente", {"municipio": None}),
@@ -320,7 +344,8 @@ def test_reason_is_the_first_rule_that_failed(db: Database) -> None:
     changes = []
     for start in range(len(INVALID_IN_ORDER)):
         change: dict[str, str | None] = {}
-        # Do último para o primeiro: valor_invalido e valor_implausivel usam o mesmo campo.
+        # Do último para o primeiro: os dois motivos de data usam o mesmo campo, e os dois de
+        # valor também.
         for _, invalid in reversed(INVALID_IN_ORDER[start:]):
             change |= invalid
         changes.append(change)
