@@ -1,6 +1,12 @@
+from pathlib import Path
+from typing import Any
+
 import pytest
 
+from monitor import cli
 from monitor.cli import main
+from monitor.config import load_config
+from monitor.download import DownloadSummary
 
 COMMANDS = ["download", "load", "transform", "export", "run"]
 
@@ -18,7 +24,7 @@ def test_help_lists_commands_in_portuguese(capsys: pytest.CaptureFixture[str]) -
     assert "roda as quatro etapas em sequência" in output
 
 
-@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("command", [name for name in COMMANDS if name != "download"])
 def test_command_not_implemented_warns_and_fails(
     command: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -54,3 +60,68 @@ def test_invalid_usage_fails_in_portuguese(
     assert "erro: comando ou opção inválida" in error
     assert "invalid choice" not in error
     assert "unrecognized" not in error
+
+
+def fake_download(monkeypatch: pytest.MonkeyPatch, result: DownloadSummary | BaseException) -> list:
+    """Troca o download por um resultado pronto e devolve as chamadas recebidas."""
+    calls = []
+
+    def fake(files: Any, raw_dir: Path, *, force: bool) -> DownloadSummary:
+        calls.append((len(files), raw_dir, force))
+        if isinstance(result, BaseException):
+            raise result
+        return result
+
+    monkeypatch.setattr(cli, "download_files", fake)
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("argv", "force"), [(["download"], False), (["download", "--force"], True)]
+)
+def test_download_uses_config_and_prints_summary(
+    argv: list[str],
+    force: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    calls = fake_download(monkeypatch, DownloadSummary(downloaded=["a.csv"], skipped=["b.csv"]))
+
+    assert main(argv) == 0
+    assert calls == [(24, cli.RAW_DIR, force)]
+    captured = capsys.readouterr()
+    assert "Baixados: 1 | Pulados: 1 | Com erro: 0" in captured.out
+    assert captured.err == ""
+
+
+def test_download_failure_lists_files_and_fails(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_download(monkeypatch, DownloadSummary(downloaded=["a.csv"], failed={"b.csv": "HTTP 404"}))
+
+    assert main(["download"]) == 1
+    captured = capsys.readouterr()
+    assert "Com erro: 1" in captured.out
+    assert "b.csv: HTTP 404" in captured.err
+
+
+def test_invalid_config_shows_only_the_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = fake_download(monkeypatch, DownloadSummary())
+    monkeypatch.setattr(cli, "load_config", lambda: load_config(tmp_path))
+
+    assert main(["download"]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == f"fontes.toml: arquivo não encontrado em {tmp_path}.\n"
+    assert captured.out == ""
+    assert calls == []
+
+
+def test_interruption_ends_with_short_message(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_download(monkeypatch, KeyboardInterrupt())
+
+    assert main(["download"]) == 1
+    assert capsys.readouterr().err == "\nInterrompido.\n"

@@ -75,7 +75,7 @@ Informe o resultado real de cada check. Se algum falhou ou não foi rodado, diga
 | `uv run ruff format .` | formata |
 | `uv run ruff format --check .` | só confere a formatação |
 | `uv run pytest` | testes |
-| `uv run monitor download` | baixa os CSVs da ANP para `data/raw/` |
+| `uv run monitor download` | baixa os CSVs da ANP para `data/raw/`; `--force` baixa de novo o que já existe |
 | `uv run monitor load` | carrega os CSVs em `raw` |
 | `uv run monitor transform` | roda os SQLs: limpeza, modelo e análises |
 | `uv run monitor export` | grava os Parquets em `data/export/` |
