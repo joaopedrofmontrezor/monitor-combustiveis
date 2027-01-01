@@ -239,7 +239,17 @@ No Power BI, `variacao_pct` só recebe o **formato** de porcentagem, que já mul
 Cidade com menos postos que o mínimo continua em `precos_cidade`, com `entra_no_ranking` falso.
 
 ### `analise.etanol_gasolina`
-Por cidade e semana: média do etanol, média da gasolina **comum**, `relacao` (etanol ÷ gasolina) e `faixa`. Exige pelo menos **3** postos em cada produto.
+Uma linha por cidade e semana que tenha etanol e gasolina **comum** em `analise.precos_cidade`. A gasolina aditivada não entra.
+
+| Coluna | Tipo | Notas |
+|---|---|---|
+| semana_inicio, municipio_id | DATE, INTEGER | chave |
+| preco_etanol, preco_gasolina | DOUBLE | os `preco_medio` de `precos_cidade` |
+| postos_etanol, postos_gasolina | BIGINT | as `quantidade_postos` de `precos_cidade` |
+| relacao | DOUBLE | etanol ÷ gasolina, sem arredondar. Pode ser nula |
+| faixa | VARCHAR | pode ser nula |
+
+`relacao` e `faixa` exigem pelo menos **3** postos em cada produto. Com menos, as duas são nulas, e os preços e as quantidades continuam na linha. Semana incompleta também recebe faixa: o painel filtra por `analise.semanas.completa`.
 
 | Relação | Faixa |
 |---|---|
@@ -249,7 +259,9 @@ Por cidade e semana: média do etanol, média da gasolina **comum**, `relacao` (
 
 A regra popular é 70%. Testes do Instituto Mauá, com gasolina de 27% de etanol, acharam equilíbrio entre 70,7% e 75,4% conforme o carro. A gasolina tem 32% desde agosto de 2026, em caráter temporário. Por isso existe a faixa do meio.
 
-A comparação usa a relação sem arredondar. O painel também tem um controle **"Limite do meu carro"** (padrão 70%), calculado em DAX. Ele não muda a coluna `faixa`.
+A comparação não usa valor arredondado nem a coluna `relacao`: ela é feita em `DECIMAL`, sem divisão. O painel também tem um controle **"Limite do meu carro"** (padrão 70%), calculado em DAX. Ele não muda a coluna `faixa`.
+
+No DAX, some uma tolerância de **0,000000001** ao limite: `relacao <= limite + 0.000000001`. `relacao` é `DOUBLE`, e uma relação de exatamente 70% pode estar gravada como 0,7000000000000001. Sem a tolerância, o painel discordaria de `faixa`.
 
 ### `analise.postos_vs_cidade`
 Por posto, produto e semana: média do posto, média da cidade, `diferenca_pct` e `muito_acima` (diferença de **5%** ou mais, com pelo menos **5** postos na cidade). Com menos postos, a comparação é nula.
@@ -383,6 +395,15 @@ Formato: decisão e motivo. (seção; ver #issue)
 - A média de cada posto é guardada em `DECIMAL(10,6)`. Com as 3 casas de `valor_venda`, o DuckDB 2.0.1 corta a mediana de 6,199 e 6,200 para 6,199. (§6; ver #9)
 - Cidade com poucos postos não sai de `precos_cidade`, só do ranking. Assim, a soma dos postos das cidades é a do estado. (§7; ver #9)
 - As tabelas de `analise` têm chave primária, mas não chave estrangeira para `modelo`: o DuckDB recusa apagar tabela referenciada, e o segundo `transform` falharia. (§7; ver #9)
+
+### Etanol e gasolina (jan/2027)
+- A faixa compara `soma_etanol × postos_gasolina` com `limite × soma_gasolina × postos_etanol`, em `DECIMAL`. Com a divisão em `DOUBLE`, 178 de 401 preços com relação de exatamente 0,70 passariam do limite. Nos dados reais, isso mudaria a faixa de uma linha. (§7; ver #10)
+- As contas ficam em `DECIMAL(38, x)`, e `x` é 6 mais as casas do limite. Com um limite de 4 casas sobram 28 dígitos inteiros. Se ainda assim não couber, o DuckDB 2.0.1 gera erro, sem passar para `DOUBLE`. (§7; ver #10)
+- Preços e quantidades são lidos de `precos_cidade`, e não calculados de novo: um segundo `avg()` dos mesmos valores saiu diferente na última casa do `DOUBLE`. (§7; ver #10)
+- As somas vêm de `medias_postos`, a view temporária de `sql/08_analise_precos.sql`. O SQL da comparação não roda sozinho. (§7; ver #10)
+- Abaixo do mínimo de postos, `relacao` é nula junto com `faixa`. Preenchida, ela seria classificada pelo "Limite do meu carro". Um `CHECK` na tabela garante que as duas sejam nulas juntas. (§7; ver #10)
+- Semana incompleta recebe faixa, porque a comparação é dentro da própria semana. O filtro fica no painel. (§7; ver #10)
+- A tolerância do DAX é 0,000000001. O erro do `DOUBLE` é perto de 0,0000000000000001, e a relação real mais próxima de um limite, sem ser igual a ele, está a 0,00002. O valor fica longe dos dois. (§7; ver #10 e #16)
 
 ### Tempo dos testes (jan/2027)
 - A suíte completa roda em paralelo na máquina do autor, com `uv run pytest -n auto`. O `pytest-xdist` é dependência só de desenvolvimento e responde pela maior parte da redução: de 69 a 90 s para 31 a 50 s, em um processador de 2 núcleos. `uv run pytest` continua em série, para um arquivo só. (§2; ver #32)
