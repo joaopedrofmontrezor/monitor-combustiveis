@@ -33,7 +33,7 @@ O sistema pega os preços de combustíveis publicados pela ANP, organiza tudo em
 | Dependências | uv, com `uv.lock` versionado |
 | Banco | DuckDB **2.0.1**, versão exata, em `data/db/monitor.duckdb` |
 | Transformação | Arquivos `.sql` executados pelo Python |
-| Qualidade | ruff e pytest |
+| Qualidade | ruff e pytest, com pytest-xdist para a suíte em paralelo |
 | CI | GitHub Actions |
 | Painel | Power BI Desktop, projeto salvo como PBIP |
 
@@ -383,3 +383,11 @@ Formato: decisão e motivo. (seção; ver #issue)
 - A média de cada posto é guardada em `DECIMAL(10,6)`. Com as 3 casas de `valor_venda`, o DuckDB 2.0.1 corta a mediana de 6,199 e 6,200 para 6,199. (§6; ver #9)
 - Cidade com poucos postos não sai de `precos_cidade`, só do ranking. Assim, a soma dos postos das cidades é a do estado. (§7; ver #9)
 - As tabelas de `analise` têm chave primária, mas não chave estrangeira para `modelo`: o DuckDB recusa apagar tabela referenciada, e o segundo `transform` falharia. (§7; ver #9)
+
+### Tempo dos testes (jan/2027)
+- A suíte completa roda em paralelo na máquina do autor, com `uv run pytest -n auto`. O `pytest-xdist` é dependência só de desenvolvimento e responde pela maior parte da redução: de 69 a 90 s para 31 a 50 s, em um processador de 2 núcleos. `uv run pytest` continua em série, para um arquivo só. (§2; ver #32)
+- O CI continua em série. (§2; ver #32)
+- Cada arquivo de teste de SQL declara o último SQL de que precisa e roda só até ele. Um SQL novo não pesa nos testes das etapas anteriores. Se o nome declarado não existir em `sql/`, o teste falha. (§4; ver #32)
+- Um teste de ponta a ponta roda a pasta `sql/` inteira, sem lista escrita à mão, em banco de arquivo e com a configuração de produção. Ele roda duas vezes, compara todas as tabelas e exige que nenhuma esteja vazia. (§4; ver #32)
+- Cada teste abre a própria conexão, mesmo custando cerca de 70 ms. Com uma conexão única e um banco anexado por teste, macros e views temporárias sobreviveriam de um teste para outro e poderiam esconder um SQL que não cria o que usa. (§4; ver #32)
+- Os bancos em memória dos testes usam as threads padrão do DuckDB. Com `threads=1`, os resultados são iguais e não há ganho medido, nem em série nem em paralelo. (§4; ver #32)

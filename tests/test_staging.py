@@ -1,4 +1,3 @@
-import shutil
 from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal
@@ -6,21 +5,24 @@ from pathlib import Path
 
 import duckdb
 import pytest
-from sql_database import PARAMETERS, VALID, Database
+from sql_database import PARAMETERS, VALID, Database, copy_sql_until
 
 from monitor.config import Parameters
-from monitor.transform import SQL_DIR
 
 NBSP = "\u00a0"
 EMPTY = [None, "", "   ", f"\t{NBSP} "]
 
 
+@pytest.fixture(scope="module")
+def sql_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Só o SQL das regras L1 a L10, para testar staging.coletas isolada."""
+    return copy_sql_until("01_staging_coletas.sql", tmp_path_factory.mktemp("sql"))
+
+
 @pytest.fixture
-def db(tmp_path: Path) -> Iterator[Database]:
-    """Só com o SQL das regras L1 a L10, para testar staging.coletas isolada."""
-    shutil.copy(SQL_DIR / "01_staging_coletas.sql", tmp_path)
+def db(sql_dir: Path) -> Iterator[Database]:
     with duckdb.connect() as connection:
-        yield Database(connection, tmp_path)
+        yield Database(connection, sql_dir)
 
 
 def test_valid_line_gets_types_and_no_reason(db: Database) -> None:

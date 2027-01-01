@@ -2,10 +2,11 @@
 
 from collections.abc import Iterator
 from itertools import permutations
+from pathlib import Path
 
 import duckdb
 import pytest
-from sql_database import VALID, Database
+from sql_database import VALID, Database, copy_sql_until
 
 from monitor.load import COLUMNS
 from monitor.transform import TransformError
@@ -18,10 +19,15 @@ DUPLICATE = (True, None)
 CONFLICT = (False, "preco_conflitante")
 
 
+@pytest.fixture(scope="module")
+def sql_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return copy_sql_until("03_modelo_rejeitados.sql", tmp_path_factory.mktemp("sql"))
+
+
 @pytest.fixture
-def db() -> Iterator[Database]:
+def db(sql_dir: Path) -> Iterator[Database]:
     with duckdb.connect() as connection:
-        yield Database(connection)
+        yield Database(connection, sql_dir)
 
 
 def price(value: str, **others: str | None) -> Change:
@@ -98,12 +104,12 @@ def test_smallest_difference_is_a_conflict(db: Database) -> None:
 
 
 # Entre arquivos e em qualquer ordem de leitura
-def results_in_every_order(lines: list[Line], columns: str) -> list[tuple]:
+def results_in_every_order(lines: list[Line], columns: str, sql_dir: Path) -> list[tuple]:
     """Classifica as linhas em todas as ordens de gravação e exige um só resultado."""
     results = []
     for order in permutations(lines):
         with duckdb.connect() as connection:
-            db = Database(connection)
+            db = Database(connection, sql_dir)
             for line in order:
                 db.insert(*line)
             db.run()
@@ -117,27 +123,28 @@ def results_in_every_order(lines: list[Line], columns: str) -> list[tuple]:
     return results[0]
 
 
-def test_first_file_and_then_first_line_wins_in_any_order() -> None:
+def test_first_file_and_then_first_line_wins_in_any_order(sql_dir: Path) -> None:
     # Mesmo preço, bandeiras diferentes. 9 vem antes de 10: a linha é comparada como número.
     lines: list[Line] = [
         ("2026-01_b.csv", 1, {"bandeira": "BANDEIRA X"}),
         ("2026-01_a.csv", 10, {"bandeira": "BANDEIRA Y"}),
         ("2026-01_a.csv", 9, {"bandeira": "BRANCA"}),
     ]
-    assert results_in_every_order(lines, "arquivo_origem, linha, bandeira, duplicada, motivo") == [
+    columns = "arquivo_origem, linha, bandeira, duplicada, motivo"
+    assert results_in_every_order(lines, columns, sql_dir) == [
         ("2026-01_a.csv", 9, "BRANCA", False, None),
         ("2026-01_a.csv", 10, "BANDEIRA Y", True, None),
         ("2026-01_b.csv", 1, "BANDEIRA X", True, None),
     ]
 
 
-def test_conflict_between_files_in_any_order() -> None:
+def test_conflict_between_files_in_any_order(sql_dir: Path) -> None:
     lines: list[Line] = [
         ("2026-01_a.csv", 1, price("5,99")),
         ("2026-01_b.csv", 1, price("5,99")),
         ("2026-01_c.csv", 1, price("6,09")),
     ]
-    assert results_in_every_order(lines, "duplicada, motivo") == [CONFLICT] * 3
+    assert results_in_every_order(lines, "duplicada, motivo", sql_dir) == [CONFLICT] * 3
 
 
 # Linha que não é válida fica fora do agrupamento

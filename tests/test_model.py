@@ -1,6 +1,5 @@
 """Tabelas do schema modelo: municípios, postos, produtos, preços e o relatório de carga."""
 
-import shutil
 from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal
@@ -9,21 +8,27 @@ from pathlib import Path
 
 import duckdb
 import pytest
-from sql_database import FILE, PARAMETERS, Database, insert_line
+from sql_database import FILE, PARAMETERS, Database, copy_sql_until, insert_line
 
-from monitor.transform import SQL_DIR, TransformError, run_sql_files
+from monitor.transform import TransformError, run_sql_files
 
 type Change = dict[str, str | None]
 type Line = tuple[str, int, Change]
 
 OTHER_FILE = "2026-01_b.csv"
+LAST_SQL = "06_modelo_conferencia.sql"
 TABLES = ["municipios", "postos", "produtos", "precos", "rejeitados", "cargas"]
 
 
+@pytest.fixture(scope="module")
+def sql_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return copy_sql_until(LAST_SQL, tmp_path_factory.mktemp("sql"))
+
+
 @pytest.fixture
-def db() -> Iterator[Database]:
+def db(sql_dir: Path) -> Iterator[Database]:
     with duckdb.connect() as connection:
-        yield Database(connection)
+        yield Database(connection, sql_dir)
 
 
 def station(number: int, **others: str | None) -> Change:
@@ -201,10 +206,12 @@ BY_RECENCY: list[Line] = [
 
 
 @pytest.mark.parametrize(("size", "tag"), [(2, "B"), (3, "C"), (4, "D")])
-def test_attributes_come_from_the_latest_line_in_any_order(size: int, tag: str) -> None:
+def test_attributes_come_from_the_latest_line_in_any_order(
+    sql_dir: Path, size: int, tag: str
+) -> None:
     for order in permutations(BY_RECENCY[:size]):
         with duckdb.connect() as connection:
-            db = Database(connection)
+            db = Database(connection, sql_dir)
             for line in order:
                 db.insert(*line)
             db.run()
@@ -284,9 +291,9 @@ class Project:
 
     def __init__(self, root: Path) -> None:
         self.path = root / "teste.duckdb"
-        self.sql_dir = shutil.copytree(SQL_DIR, root / "sql")
+        self.sql_dir = copy_sql_until(LAST_SQL, root / "sql")
         with duckdb.connect(self.path) as connection:
-            Database(connection).fill(*MIXED)
+            Database(connection, self.sql_dir).fill(*MIXED)
 
     def add(self, *changes: Change, file: str) -> None:
         with duckdb.connect(self.path) as connection:
