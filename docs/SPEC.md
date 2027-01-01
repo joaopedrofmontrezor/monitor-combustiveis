@@ -64,7 +64,7 @@ Conferido nos 24 arquivos de dez/2025 a nov/2026 (#5). Somados, eles têm 867.77
 
 ## 4. Modelo de dados
 
-O banco tem quatro schemas. Todos podem ser recriados a partir de `data/raw/`.
+O banco tem quatro schemas. Todos podem ser recriados a partir de `data/raw/`. As tabelas de `analise` estão na seção 7.
 
 | Schema | Conteúdo |
 |---|---|
@@ -194,21 +194,49 @@ Observações:
 
 - A semana vai de **domingo a sábado**, como na divulgação da ANP. Atenção: `date_trunc('week', …)` do DuckDB começa na **segunda**.
 - `semana_inicio` = `CAST(date_trunc('week', data_coleta + 1) - INTERVAL 1 DAY AS DATE)`.
-- Semana **completa** é a que tem os 7 dias dentro do período carregado. "Semana atual" no painel é a última completa. As incompletas ficam marcadas e fora de rankings e variações.
+- Semana **completa** é a que tem os 7 dias dentro do período carregado: os meses do domingo e do sábado dela estão em `modelo.cargas`. "Semana atual" no painel é a última completa. As incompletas ficam marcadas e fora de rankings e variações.
 - **Média em dois passos:** primeiro a média de cada posto na semana, depois a média entre os postos. Assim, posto pesquisado duas vezes não pesa em dobro.
 - A média do **estado** é a média entre todos os postos do estado, não a média das médias das cidades.
 - Toda média é mostrada com a **quantidade de postos**.
-- Variação semanal: compara com a semana imediatamente anterior. Se ela não existir para aquele recorte, a variação é nula, não zero.
+- Mediana, mínimo e máximo também usam a média de cada posto na semana, não cada coleta.
+- Variação semanal: compara com a semana imediatamente anterior. Ela é nula, não zero, se a semana anterior não existir para aquele recorte ou se uma das duas for incompleta. Preço igual dá zero.
 
 ## 7. Análises
 
 Os números ficam em `config/parametros.toml`.
 
 ### `analise.semanas`
-Uma linha por semana, com `completa` (sim ou não) e `mistura_gasolina` predominante: E30 até 31/07/2026 e E32 a partir de 01/08/2026. Na semana da troca, vale a mistura do maior número de dias.
+Uma linha por semana que tenha preço.
+
+| Coluna | Tipo | Notas |
+|---|---|---|
+| semana_inicio | DATE pk | domingo |
+| completa | BOOLEAN | seção 6 |
+| mistura_gasolina | VARCHAR | a predominante: `E30` até 31/07/2026 e `E32` a partir de 01/08/2026 |
+
+Na semana da troca, vale a mistura do maior número de dias: a de 26/07/2026 é `E30`.
+
+**O E32 é temporário.** A data da troca está fixa em `sql/07_analise_semanas.sql` e precisa ser revista sempre que entrarem meses novos.
 
 ### `analise.precos_estado` e `analise.precos_cidade`
-Por semana e produto: média, mediana, mínimo, máximo, quantidade de postos e variação semanal. A de cidade tem `entra_no_ranking`: pelo menos **3** postos e semana completa.
+Uma linha por semana, produto e estado ou cidade.
+
+| Coluna | Tipo | Notas |
+|---|---|---|
+| semana_inicio | DATE | |
+| uf ou municipio_id | VARCHAR ou INTEGER | `uf` em `precos_estado`, `municipio_id` em `precos_cidade` |
+| produto_id | INTEGER | |
+| preco_medio | DOUBLE | média entre os postos, sem arredondar |
+| preco_mediano, preco_minimo, preco_maximo | DECIMAL(10,6) | |
+| quantidade_postos | BIGINT | |
+| variacao_pct | DOUBLE | **fração**, apesar do nome: `0.05` é 5%. Pode ser nula (seção 6) |
+| entra_no_ranking | BOOLEAN | só em `precos_cidade`: pelo menos **3** postos e semana completa |
+
+Chaves: (`semana_inicio`, `uf`, `produto_id`) e (`semana_inicio`, `municipio_id`, `produto_id`).
+
+No Power BI, `variacao_pct` só recebe o **formato** de porcentagem, que já multiplica por 100 na exibição. Não multiplique de novo no DAX.
+
+Cidade com menos postos que o mínimo continua em `precos_cidade`, com `entra_no_ranking` falso.
 
 ### `analise.etanol_gasolina`
 Por cidade e semana: média do etanol, média da gasolina **comum**, `relacao` (etanol ÷ gasolina) e `faixa`. Exige pelo menos **3** postos em cada produto.
@@ -345,3 +373,13 @@ Formato: decisão e motivo. (seção; ver #issue)
 - Em `modelo.cargas`, cada número é contado na tabela de destino: `linhas_uf` em `raw.coletas`, `rejeitadas` em `modelo.rejeitados`, `aceitas` em `modelo.precos` e os outros dois em `staging.classificadas`. Contados todos na mesma tabela, eles fechariam mesmo com linhas perdidas no caminho. (§4; ver #8)
 - A conferência fica em SQL, em um arquivo próprio, e usa `error()` para cancelar a transação. A mensagem cita cada arquivo com diferença e os cinco números. (§4; ver #8)
 - O resumo do terminal é lido depois da gravação. Se só ele falhar, o comando termina com erro e avisa que o modelo foi gravado. (§4; ver #8)
+
+### Preços semanais (jan/2027)
+- `completa` é decidida pelos meses carregados, não pela menor e maior data de coleta. Quase não há coleta no fim de semana, e um mês que termina no sábado pareceria incompleto. (§6; ver #9)
+- A variação é nula também quando a semana ou a anterior é incompleta. A anterior é buscada pela data, e não por `lag()`, que pularia uma semana ausente. (§6; ver #9)
+- `variacao_pct` guarda fração, como os percentuais de `parametros.toml`: `0.05` é 5%. Não há coluna de variação em reais. (§7; ver #9)
+- A data do E32 fica fixa no SQL, porque é um fato e não um limite ajustável. Como a mistura é temporária, a data precisa ser revista quando entrarem meses novos. (§7; ver #9)
+- A mistura da semana é a da quarta-feira: é o 4º dos 7 dias e está sempre no lado com mais dias. (§7; ver #9)
+- A média de cada posto é guardada em `DECIMAL(10,6)`. Com as 3 casas de `valor_venda`, o DuckDB 2.0.1 corta a mediana de 6,199 e 6,200 para 6,199. (§6; ver #9)
+- Cidade com poucos postos não sai de `precos_cidade`, só do ranking. Assim, a soma dos postos das cidades é a do estado. (§7; ver #9)
+- As tabelas de `analise` têm chave primária, mas não chave estrangeira para `modelo`: o DuckDB recusa apagar tabela referenciada, e o segundo `transform` falharia. (§7; ver #9)
