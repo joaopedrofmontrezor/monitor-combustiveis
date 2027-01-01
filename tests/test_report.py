@@ -2,15 +2,16 @@ from pathlib import Path
 
 import duckdb
 import pytest
-from sql_database import FILE, Database
+from sql_database import FILE, Database, copy_sql_until
 
 from monitor.report import Report, ReportError, format_report, read_report
 
 
 def test_report_is_read_from_the_model(tmp_path: Path) -> None:
     path = tmp_path / "teste.duckdb"
+    sql_dir = copy_sql_until("06_modelo_conferencia.sql", tmp_path / "sql")
     with duckdb.connect(path) as connection:
-        db = Database(connection)
+        db = Database(connection, sql_dir)
         db.fill({}, {"valor_de_venda": "abc"}, {"valor_de_venda": "0"}, {"cnpj_da_revenda": None})
         db.fill({"produto": "GNV"}, file="2026-01_b.csv")
         db.run()

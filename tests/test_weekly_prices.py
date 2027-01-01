@@ -4,10 +4,11 @@ from collections.abc import Iterator
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import duckdb
 import pytest
-from sql_database import PARAMETERS, Database
+from sql_database import PARAMETERS, Database, copy_sql_until
 
 TABLES = ("semanas", "precos_estado", "precos_cidade")
 PRICE_TABLES = ("precos_estado", "precos_cidade")
@@ -52,10 +53,15 @@ class Prices:
         return found
 
 
+@pytest.fixture(scope="module")
+def sql_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return copy_sql_until("08_analise_precos.sql", tmp_path_factory.mktemp("sql"))
+
+
 @pytest.fixture
-def prices() -> Iterator[Prices]:
+def prices(sql_dir: Path) -> Iterator[Prices]:
     with duckdb.connect() as connection:
-        yield Prices(Database(connection))
+        yield Prices(Database(connection, sql_dir))
 
 
 # Estrutura

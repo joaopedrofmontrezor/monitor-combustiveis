@@ -1,9 +1,11 @@
 """Banco em memória para testar os SQLs do projeto, com linhas fictícias."""
 
+import shutil
 from decimal import Decimal
 from pathlib import Path
 
 import duckdb
+import pytest
 
 from monitor.config import Parameters
 from monitor.load import COLUMNS
@@ -53,10 +55,28 @@ def insert_line(
     connection.execute(f"INSERT INTO raw.coletas VALUES ({marks})", values)
 
 
+def copy_sql_until(last: str, target: Path, source: Path = SQL_DIR) -> Path:
+    """Copia para `target` os SQLs até `last`, o último de que os testes precisam.
+
+    Assim, um SQL novo não deixa mais lentos os testes das etapas anteriores.
+    """
+    names = sorted(path.name for path in source.glob("*.sql"))
+    if last not in names:
+        pytest.fail(
+            f"{last} não existe em {source.name}/. Corrija o último SQL pedido por este teste. "
+            f"Arquivos: {', '.join(names) or 'nenhum'}.",
+            pytrace=False,
+        )
+    target.mkdir(exist_ok=True)
+    for name in names[: names.index(last) + 1]:
+        shutil.copy(source / name, target)
+    return target
+
+
 class Database:
     """Banco em memória com linhas fictícias em raw.coletas."""
 
-    def __init__(self, connection: duckdb.DuckDBPyConnection, sql_dir: Path = SQL_DIR) -> None:
+    def __init__(self, connection: duckdb.DuckDBPyConnection, sql_dir: Path) -> None:
         self.connection = connection
         self.sql_dir = sql_dir
         names = ", ".join(f"{name} VARCHAR" for name in COLUMNS.values())

@@ -74,7 +74,8 @@ Informe o resultado real de cada check. Se algum falhou ou não foi rodado, diga
 | `uv run ruff check .` | lint |
 | `uv run ruff format .` | formata |
 | `uv run ruff format --check .` | só confere a formatação |
-| `uv run pytest` | testes |
+| `uv run pytest -n auto` | a suíte completa de testes, em paralelo |
+| `uv run pytest tests/test_load.py` | um arquivo de teste só, em série |
 | `uv run monitor download` | baixa os CSVs da ANP para `data/raw/`; `--force` baixa de novo o que já existe |
 | `uv run monitor load` | carrega os CSVs em `raw` |
 | `uv run monitor transform` | roda os SQLs: limpeza, modelo e análises |
@@ -85,7 +86,7 @@ Os comandos vão sendo criados nas primeiras issues. Mantenha esta tabela atuali
 
 ## Definição de pronto
 
-- [ ] `uv run ruff check .`, `uv run ruff format --check .` e `uv run pytest` passam
+- [ ] `uv run ruff check .`, `uv run ruff format --check .` e `uv run pytest -n auto` passam
 - [ ] Todo critério de aceite da issue foi conferido
 - [ ] Regra nova de limpeza, carga ou análise tem teste, incluindo o caso de borda
 - [ ] Nada de `data/` no diff, nem segredo, caminho pessoal (`C:\Users\...`) ou dado real em fixture
@@ -107,6 +108,7 @@ Os comandos vão sendo criados nas primeiras issues. Mantenha esta tabela atuali
 ## Testes
 
 - pytest, em `tests/`. Banco DuckDB **em memória** ou em `tmp_path`, nunca o de `data/`.
+- Cada arquivo de teste de SQL declara, com `copy_sql_until`, o **último SQL de que precisa**. Só `tests/test_all_sql.py` roda a pasta `sql/` inteira.
 - **Nenhum teste acessa a internet.** O download é testado com servidor local ou cliente injetado.
 - Fixtures pequenas e **fictícias**, em `tests/fixtures/`. Nunca copie linhas reais da ANP: o nome do posto pode ser o nome de uma pessoa.
 
