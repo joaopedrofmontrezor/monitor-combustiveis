@@ -1,6 +1,7 @@
 """Banco em memória para testar os SQLs do projeto, com linhas fictícias."""
 
 import shutil
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -103,3 +104,56 @@ class Database:
         self.fill(*changes, file=file)
         self.run()
         return self.query(f"SELECT {columns} FROM staging.coletas ORDER BY linha")
+
+
+class Prices:
+    """Coletas fictícias, cada uma no arquivo do seu mês."""
+
+    def __init__(self, db: Database) -> None:
+        self.db = db
+        self.line = 0
+
+    def add(
+        self, day: date, station: int, price: str, city: str = "A", product: str = "ETANOL"
+    ) -> None:
+        self.line += 1
+        change = {
+            "cnpj_da_revenda": f"00.000.000/{station:04}-00",
+            "municipio": f"CIDADE {city}",
+            "produto": product,
+            "data_da_coleta": f"{day:%d/%m/%Y}",
+            "valor_de_venda": price.replace(".", ","),
+        }
+        self.db.insert(f"{day:%Y-%m}_a.csv", self.line, change)
+
+    def run(self, parameters: Parameters = PARAMETERS) -> None:
+        self.db.run(parameters)
+
+    def query(self, sql: str) -> list[tuple]:
+        return self.db.query(sql)
+
+    def variations(self, table: str) -> dict[date, float | None]:
+        """Variação por semana, para os testes com uma só cidade e um só produto."""
+        rows = self.query(f"SELECT semana_inicio, variacao_pct FROM analise.{table}")
+        found = dict(rows)
+        assert len(found) == len(rows)
+        return found
+
+
+def fill_several_cities(prices: Prices) -> None:
+    """Quatro cidades, com 1 a 6 postos, em quatro semanas e dois produtos."""
+    station = 0
+    for city, size in [("A", 1), ("B", 2), ("C", 4), ("D", 6)]:
+        for _ in range(size):
+            station += 1
+            for week in range(4):
+                # Alguns postos faltam em algumas semanas, como na amostra da ANP.
+                if (station + week) % 5 == 0:
+                    continue
+                day = date(2026, 1, 5) + timedelta(weeks=week)
+                cents = 400 + (station * 37 + week * 11) % 90
+                prices.add(day, station, f"{cents / 100:.2f}", city=city)
+                prices.add(day, station, f"{cents / 100 + 2:.2f}", city=city, product="GASOLINA")
+                if station % 3 == 0:
+                    later = day + timedelta(days=2)
+                    prices.add(later, station, f"{cents / 100 + 0.07:.2f}", city=city)
